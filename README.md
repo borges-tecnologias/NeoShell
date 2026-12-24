@@ -76,13 +76,15 @@ Com o PC bloqueado, a tela não aparece no celular em nenhum dos dois sistemas. 
 
 ### Windows
 
-Instale o [Python 3.12 de 64 bits](https://www.python.org/downloads/) e dê dois cliques em `compilar-windows.bat`. O resultado sai em `dist\NeoShell.exe`. O teste da GPU fica em `.venv\Scripts\python teste_windows.py`.
+Instale o [Python 3.12 de 64 bits](https://www.python.org/downloads/) e dê dois cliques em `compilar-windows.bat`. O resultado sai em `dist\NeoShell-Windows.exe`. O teste da GPU fica em `.venv\Scripts\python teste_windows.py`.
 
 ### Ubuntu
 
-Rode `./compilar-linux.sh`. O resultado sai em `dist/neoshell_2.8.0_all.deb`. Os testes ficam em `python3 teste_linux.py`.
+Rode `./compilar-linux.sh`. O resultado sai em `dist/neoshell-Ubuntu.deb`. Os testes ficam em `python3 teste_linux.py`.
 
 ### Android
+
+Instale no seu Android o arquivo dist/NeoShell-Android.apk, ele é que vai controlar teu Windows ou teu Ubuntu.
 
 Instale o [Node.js](https://nodejs.org) 22 ou mais novo e o [Android Studio](https://developer.android.com/studio), e abra o Android Studio uma vez para ele baixar o SDK. Depois, dê dois cliques em `apk\compilar-apk.bat`. O resultado sai em `apk\NeoShell-debug.apk`.
 
