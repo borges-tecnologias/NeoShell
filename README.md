@@ -1,6 +1,6 @@
 # NeoShell em português do Brasil
 
-Controle seu PC com Windows ou Ubuntu pelo celular, na rede Wi-Fi de casa ou do trabalho, sem nuvem e sem conta.
+Controle seu PC com Windows ou Ubuntu pelo celular, na rede Wi-Fi de casa ou do trabalho usando tailscale, ou com abertura de porta (não recomendamos) ou com VPN tradicional, sem nuvem e sem conta.
 
 Versão 2.8.0, modificada a partir do [NeoShell 2.4 de rud1x](https://github.com/rud1x/NeoShell), sob a licença GPL-3.0.
 
