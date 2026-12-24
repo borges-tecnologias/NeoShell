@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#090b0e" />
+<meta name="color-scheme" content="dark light" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="manifest" href="manifest.json" />
+<link rel="stylesheet" href="assets/fonts.css" />
+<link rel="stylesheet" href="assets/phosphor/phosphor.css" />
+<link rel="stylesheet" href="style.css" />
+<title>NeoShell</title>
+<script>
+/* Aplica o tema antes do primeiro desenho, para a tela não piscar. */
+(function () {
+  var t = 'system';
+  try { t = localStorage.getItem('neoshell_theme') || 'system'; } catch (e) {}
+  if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+})();
+</script>
+</head>
+<body>
+
+<div id="splash">
+  <div class="splash-mark">
+    <img src="logo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+    <span class="splash-fallback" style="display:none;">N</span>
+  </div>
+  <div class="splash-word">NeoShell</div>
+  <div class="splash-line"></div>
+  <div class="splash-sub">Controle o computador pela rede local</div>
+</div>
+
+<div id="pinPage">
+  <div class="pin-wrap">
+    <div class="pin-head">
+      <i class="ph-light ph-lock-key"></i>
+      <div class="pin-title">Digite o PIN</div>
+    </div>
+    <div class="pin-dots" id="pinDots"><span></span><span></span><span></span><span></span></div>
+    <div class="pin-error" id="pinError"></div>
+    <div class="pin-keypad">
+      <button class="pin-key" onclick="pinInput('1')">1</button>
+      <button class="pin-key" onclick="pinInput('2')">2</button>
+      <button class="pin-key" onclick="pinInput('3')">3</button>
+      <button class="pin-key" onclick="pinInput('4')">4</button>
+      <button class="pin-key" onclick="pinInput('5')">5</button>
+      <button class="pin-key" onclick="pinInput('6')">6</button>
+      <button class="pin-key" onclick="pinInput('7')">7</button>
+      <button class="pin-key" onclick="pinInput('8')">8</button>
+      <button class="pin-key" onclick="pinInput('9')">9</button>
+      <button class="pin-key ghost"></button>
+      <button class="pin-key" onclick="pinInput('0')">0</button>
+      <button class="pin-key" onclick="pinBackspace()"><i class="ph-light ph-backspace"></i></button>
+    </div>
+    <button class="pin-forgot" onclick="openPinResetDialog()">Esqueceu o PIN?</button>
+  </div>
+</div>
+
+<div id="app">
+  <header class="topbar">
+    <button class="icon-btn" onclick="toggleDrawer()" aria-label="Menu"><i class="ph-light ph-list"></i></button>
+    <div class="topbar-brand">NeoShell</div>
+    <div class="topbar-actions">
+      <button class="icon-btn update-btn" id="updateBtn" onclick="showUpdateDialog()" style="display:none;" aria-label="Atualização"><i class="ph-light ph-arrow-circle-up"></i></button>
+      <button class="icon-btn" id="themeBtn" onclick="toggleTheme()" aria-label="Alternar tema claro/escuro"><i class="ph-light ph-sun"></i></button>
+      <button class="icon-btn" onclick="refreshAll()" aria-label="Atualizar"><i class="ph-light ph-arrows-clockwise"></i></button>
+    </div>
+  </header>
+  <div class="hero">
+    <div class="hero-glow"></div>
+    <div class="hero-inner">
+      <div class="hero-head">
+        <span class="hero-label">Offline</span>
+        <span class="hero-ping" id="heroPing"></span>
+      </div>
+      <div class="hero-name" id="heroName">—</div>
+      <div class="hero-sub" id="heroSub">—</div>
+      <div class="hero-actions" id="heroActions"></div>
+    </div>
+  </div>
+  <div class="list-head"><span>Meus PCs</span><span class="list-count" id="deviceCount"></span></div>
+  <div class="device-list" id="deviceList"></div>
+  <button class="fab" onclick="openAddMenu()" aria-label="Adicionar PC"><i class="ph-light ph-plus"></i><span>Adicionar PC</span></button>
+</div>
+
+<div class="scrim" id="drawerOverlay" onclick="toggleDrawer()"></div>
+<nav class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div class="drawer-brand">NeoShell</div>
+    <div class="drawer-ver mono">v<span class="app-version">2.8.0</span></div>
+  </div>
+  <div class="drawer-nav">
+    <button class="drawer-item" onclick="toggleDrawer();openSettings()"><i class="ph-light ph-gear"></i> Configurações</button>
+    <button class="drawer-item" onclick="toggleDrawer();openAbout()"><i class="ph-light ph-info"></i> Sobre</button>
+    <button class="drawer-item" onclick="toggleDrawer();checkUpdatesManual()"><i class="ph-light ph-arrow-circle-up"></i> Verificar atualizações</button>
+  </div>
+</nav>
+
+<div class="scrim sheet-scrim" id="addMenuOverlay" onclick="closeAddMenu()">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <div class="sheet-grip"></div>
+    <div class="sheet-title">Adicionar PC</div>
+    <button class="row-card only-app" onclick="closeAddMenu();scanQR()">
+      <span class="row-icon"><i class="ph-light ph-qr-code"></i></span>
+      <span class="row-text"><span class="row-title">Ler QR Code</span><span class="row-desc">Aponte a câmera para o QR Code na janela do NeoShell</span></span>
+      <i class="ph-light ph-caret-right row-chev"></i>
+    </button>
+    <button class="row-card" onclick="closeAddMenu();openAddDialog()">
+      <span class="row-icon"><i class="ph-light ph-keyboard"></i></span>
+      <span class="row-text"><span class="row-title">Digitar manualmente</span><span class="row-desc">Endereço IP, porta e chave de acesso</span></span>
+      <i class="ph-light ph-caret-right row-chev"></i>
+    </button>
+  </div>
+</div>
+
+<div class="scrim sheet-scrim" id="sheetOverlay" onclick="closeActions()">
+  <div class="sheet" onclick="event.stopPropagation()">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div><div class="sheet-name" id="sheetName">PC</div><div class="sheet-ip mono" id="sheetIp">IP:porta</div></div>
+      <button class="icon-btn" onclick="closeActions()" aria-label="Fechar"><i class="ph-light ph-x"></i></button>
+    </div>
+    <div class="power-row">
+      <button class="power" onclick="sendCmdWithConfirm('lock','Bloquear o PC?')"><i class="ph-light ph-lock-simple"></i><span>Bloquear</span></button>
+      <button class="power" onclick="sendCmdWithConfirm('sleep','Suspender o PC?')"><i class="ph-light ph-moon"></i><span>Suspender</span></button>
+      <button class="power warn" onclick="sendCmdWithConfirm('reboot','Reiniciar o PC?')"><i class="ph-light ph-arrows-clockwise"></i><span>Reiniciar</span></button>
+      <button class="power danger" onclick="sendCmdWithConfirm('shutdown','Desligar o PC?')"><i class="ph-light ph-power"></i><span>Desligar</span></button>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn-outline" onclick="openDevicePageFromSheet()"><i class="ph-light ph-arrow-right"></i> Abrir PC</button>
+      <button class="btn-outline danger" onclick="unpairDevice()"><i class="ph-light ph-trash"></i> Desvincular</button>
+    </div>
+  </div>
+</div>
+
+<div id="devicePage">
+  <div class="page-body">
+  <div class="pc-card">
+  <header class="dp-hero">
+    <div class="dp-hero-top">
+      <button class="icon-btn" onclick="closeDevicePage()" aria-label="Voltar"><i class="ph-light ph-arrow-left"></i></button>
+      <div class="dp-hero-actions">
+        <button class="icon-btn" onclick="refreshDevicePage()" aria-label="Atualizar"><i class="ph-light ph-arrows-clockwise"></i></button>
+        <button class="icon-btn" onclick="openActions(currentDeviceIndex)" aria-label="Ações do PC"><i class="ph-light ph-dots-three-vertical"></i></button>
+      </div>
+    </div>
+    <div class="dp-hero-main">
+      <div class="dp-hero-text">
+        <div class="dp-hero-name" id="dpName">PC</div>
+        <div class="dp-hero-status"><span class="dp-status-pill" id="dpStatusPill"><span class="dp-dot" id="dpDot"></span><span id="dpStatusText">—</span></span></div>
+        <div class="dp-hero-sub mono" id="dpStatus">—</div>
+      </div>
+    </div>
+  </header>
+  </div>
+
+    <button class="screen-open" onclick="openScreen()">
+      <span class="screen-open-ico"><i class="ph-light ph-cursor-click"></i></span>
+      <span class="row-text"><span class="row-title">Controlar a tela</span><span class="row-desc">Veja a tela do PC e use o mouse e o teclado</span></span>
+      <i class="ph-light ph-caret-right row-chev"></i>
+    </button>
+
+    <div class="panel-grid" id="panelGrid">
+      <section class="widget" data-widget="media">
+        <section class="media-card" id="mediaCard">
+          <div class="media-art" aria-hidden="true"></div>
+          <div class="media-meta">
+            <div class="media-title" id="mediaTitle">—</div>
+            <div class="media-artist" id="mediaArtist">—</div>
+            <div class="media-album" id="mediaAlbum"></div>
+          </div>
+          <div class="media-controls">
+            <button class="media-btn" onclick="mediaCmd('prev')" aria-label="Anterior"><i class="ph-light ph-skip-back"></i></button>
+            <button class="media-btn play" onclick="mediaCmd('playpause')" id="mediaPlayBtn" aria-label="Tocar ou pausar"><i class="ph-light ph-play"></i></button>
+            <button class="media-btn" onclick="mediaCmd('next')" aria-label="Próxima"><i class="ph-light ph-skip-forward"></i></button>
+            <button class="media-btn" onclick="mediaCmd('stop')" aria-label="Parar"><i class="ph-light ph-stop"></i></button>
+          </div>
+        </section>
+        <div class="media-empty"><i class="ph-light ph-music-notes"></i><span>Nada tocando</span></div>
+      </section>
+
+      <section class="widget" data-widget="status">
+        <div class="panel">
+          <div class="panel-head"><i class="ph-light ph-chart-line"></i><span>Desempenho</span></div>
+          <div class="stat-grid">
+            <div class="stat"><div class="stat-label">CPU</div><div class="stat-value mono" id="cpuValue">—%</div><div class="stat-bar"><div class="stat-fill" id="cpuBar" style="width:0%"></div></div></div>
+            <div class="stat"><div class="stat-label">Memória</div><div class="stat-value mono" id="ramValue">—%</div><div class="stat-bar"><div class="stat-fill" id="ramBar" style="width:0%"></div></div></div>
+            <div class="stat" id="gpuStat" hidden><div class="stat-label">GPU</div><div class="stat-value mono" id="gpuValue">—%</div><div class="stat-bar"><div class="stat-fill" id="gpuBar" style="width:0%"></div></div></div>
+            <div class="stat"><div class="stat-label">Disco</div><div class="stat-value mono" id="diskValue">—%</div><div class="stat-bar"><div class="stat-fill" id="diskBar" style="width:0%"></div></div></div>
+            <div class="stat-usage" id="statUsage"><span id="ramUsage" hidden></span><span id="vramUsage" hidden></span></div>
+            <div class="stat" id="tempRow" style="display:none;"><div class="stat-label">Temp.</div><div class="stat-value mono" id="tempValue">—°C</div><div class="stat-bar"><div class="stat-fill temp"></div></div></div>
+            <figure class="stat-chart" id="statChart" aria-hidden="true">
+              <svg viewBox="0 0 39 100" preserveAspectRatio="none"><path class="area" id="cpuArea"/><path class="line ram" id="ramLine"/><path class="line cpu" id="cpuLine"/></svg>
+              <figcaption><span class="cpu">CPU</span><span class="ram">Memória</span></figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="widget" data-widget="volume">
+        <div class="panel">
+          <div class="panel-head"><i class="ph-light ph-speaker-high"></i><span>Volume</span></div>
+          <div class="vol-row">
+            <i class="ph-light ph-speaker-high vol-ico" id="volumeIcon"></i>
+            <input type="range" id="volumeSlider" min="0" max="100" value="50" class="vol-slider" oninput="onVolumeInput(this.value)" onchange="onVolumeChange(this.value)" />
+            <span class="vol-val mono" id="volumePercent">—%</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="widget" data-widget="control">
+        <div class="panel">
+          <div class="panel-head">
+            <i class="ph-light ph-sliders-horizontal"></i><span>Controles</span>
+            <button class="link-btn" onclick="openPanelMenu('pins')">Personalizar</button>
+          </div>
+          <div class="action-grid" id="actionGrid"></div>
+        </div>
+      </section>
+
+      <section class="widget" data-widget="power">
+        <div class="panel power-panel">
+          <div class="power-row standalone">
+            <button class="power" onclick="sendCmdWithConfirm('lock','Bloquear o PC?')"><i class="ph-light ph-lock-simple"></i><span>Bloquear</span></button>
+            <button class="power" onclick="sendCmdWithConfirm('sleep','Suspender o PC?')"><i class="ph-light ph-moon"></i><span>Suspender</span></button>
+            <button class="power warn" onclick="sendCmdWithConfirm('reboot','Reiniciar o PC?')"><i class="ph-light ph-arrows-clockwise"></i><span>Reiniciar</span></button>
+            <button class="power danger" onclick="sendCmdWithConfirm('shutdown','Desligar o PC?')"><i class="ph-light ph-power"></i><span>Desligar</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="widget" data-widget="commands">
+        <div class="panel">
+          <div class="panel-head">
+            <i class="ph-light ph-lightning"></i><span>Comandos</span>
+            <button class="link-btn" onclick="openCommandsPage()">Ver todos</button>
+          </div>
+          <div class="mini-grid" id="miniCommands"></div>
+        </div>
+      </section>
+
+      <section class="widget" data-widget="apps">
+        <div class="panel">
+          <div class="panel-head">
+            <i class="ph-light ph-grid-four"></i><span>Aplicativos</span>
+            <button class="link-btn" onclick="openAppsPage()">Ver todos</button>
+          </div>
+          <div class="mini-grid" id="miniApps"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+  <div class="editor-bar" id="editorBar">
+    <div class="segmented small">
+      <button id="scopeDeviceBtn" onclick="setPanelScope('device')">Este PC</button>
+      <button id="scopeAllBtn" onclick="setPanelScope('global')">Todos os PCs</button>
+    </div>
+    <button class="btn-mini" onclick="openPanelMenu('blocks')"><i class="ph-light ph-plus"></i> Bloco</button>
+    <button class="btn-mini" onclick="resetPanelLayout()"><i class="ph-light ph-arrow-counter-clockwise"></i> Restaurar</button>
+    <button class="btn-solid mini" onclick="exitPanelEdit()">Concluir</button>
+  </div>
+</div>
+
+<div id="screenPage">
+  <div class="screen-stage" id="screenStage">
+    <div class="screen-view" id="screenView"></div>
+    <svg class="screen-pointer" id="screenPointer" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M4 2l16 11-7 1.2L9.4 21z"/></svg>
+    <div class="screen-touch" id="screenTouch" aria-label="Tela do PC"></div>
+  </div>
+  <div class="screen-status" id="screenStatus" role="status">
+    <i class="ph-light ph-circle-notch" id="screenSpinner"></i>
+    <p id="screenStatusText"></p>
+    <button class="btn-solid" id="screenRetry" onclick="restartScreen()" hidden>Tentar de novo</button>
+  </div>
+  <div class="screen-bottom">
+    <div class="screen-bar" id="screenBar">
+      <button class="icon-btn" onclick="closeScreen()" aria-label="Sair da tela"><i class="ph-light ph-x"></i></button>
+      <button class="icon-btn" id="screenKbBtn" onpointerdown="event.preventDefault()" onclick="toggleScreenKeyboard()" aria-label="Teclado"><i class="ph-light ph-keyboard"></i></button>
+      <button class="icon-btn" onpointerdown="event.preventDefault()" onclick="fitScreen()" aria-label="Mostrar a tela inteira"><i class="ph-light ph-corners-out"></i></button>
+      <button class="icon-btn" onclick="openScreenMenu()" aria-label="Opções"><i class="ph-light ph-sliders-horizontal"></i></button>
+      <button class="icon-btn" id="screenHideBtn" onpointerdown="event.preventDefault()" onclick="toggleScreenAutoHide()" aria-label="Ocultar a barra"><i class="ph-light ph-caret-double-down"></i></button>
+    </div>
+    <div class="screen-keys" id="screenKeys" hidden></div>
+  </div>
+  <button class="screen-handle" id="screenHandle" aria-label="Mostrar a barra" hidden></button>
+  <textarea class="screen-input" id="screenInput" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" tabindex="-1" aria-label="Digitar no PC"></textarea>
+</div>
+
+<div class="scrim sheet-scrim" id="screenMenuOverlay" onclick="closeScreenMenu()">
+  <div class="sheet panel-menu" onclick="event.stopPropagation()">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div class="sheet-name">Controle da tela</div>
+      <button class="icon-btn" onclick="closeScreenMenu()" aria-label="Fechar"><i class="ph-light ph-x"></i></button>
+    </div>
+    <div class="panel-menu-body" id="screenMenuBody"></div>
+    <div class="sheet-actions"><button class="btn-solid" style="flex:1" onclick="closeScreenMenu()">Concluir</button></div>
+  </div>
+</div>
+
+<div id="commandsPage">
+  <header class="page-bar">
+    <button class="icon-btn" onclick="closeCommandsPage()" aria-label="Voltar"><i class="ph-light ph-arrow-left"></i></button>
+    <div class="page-bar-mid"><div class="page-bar-title">Meus comandos</div></div>
+    <button class="icon-btn" onclick="openAddCommandDialog()" aria-label="Adicionar"><i class="ph-light ph-plus"></i></button>
+  </header>
+  <div class="page-body">
+    <div class="search-field"><i class="ph-light ph-magnifying-glass"></i><input type="text" id="commandsSearch" placeholder="Buscar comando" oninput="filterCommands()" /></div>
+    <div class="stack" id="commandsList"></div>
+  </div>
+</div>
+
+<div id="appsPage">
+  <header class="page-bar">
+    <button class="icon-btn" onclick="closeAppsPage()" aria-label="Voltar"><i class="ph-light ph-arrow-left"></i></button>
+    <div class="page-bar-mid"><div class="page-bar-title">Aplicativos</div></div>
+    <button class="icon-btn" onclick="loadAppsPage()" aria-label="Atualizar"><i class="ph-light ph-arrows-clockwise"></i></button>
+  </header>
+  <div class="page-body">
+    <div class="search-field"><i class="ph-light ph-magnifying-glass"></i><input type="text" id="appsSearch" placeholder="Buscar aplicativo" oninput="filterAppsPage()" /></div>
+    <button class="apps-folder-link" onclick="openAppsFolder()">
+      <span class="apps-folder-ico"><i class="ph-light ph-folder-open"></i></span>
+      <span class="apps-folder-copy"><strong>Pasta de atalhos</strong><small>Abrir a pasta NeoShellApps no PC</small></span>
+      <i class="ph-light ph-arrow-up-right"></i>
+    </button>
+    <div class="apps-grid" id="appsGrid"></div>
+  </div>
+</div>
+
+<div id="settingsPage">
+  <header class="page-bar">
+    <button class="icon-btn" onclick="closeSettings()" aria-label="Voltar"><i class="ph-light ph-arrow-left"></i></button>
+    <div class="page-bar-mid"><div class="page-bar-title">Configurações</div></div>
+    <div style="width:40px;"></div>
+  </header>
+  <div class="page-body">
+    <div class="group-label">Aparência</div>
+    <div class="panel tight">
+      <div class="theme-row">
+        <div class="segmented" id="themePicker">
+          <button data-theme-choice="light" onclick="setTheme('light')"><i class="ph-light ph-sun"></i> Claro</button>
+          <button data-theme-choice="dark" onclick="setTheme('dark')"><i class="ph-light ph-moon"></i> Escuro</button>
+          <button data-theme-choice="system" onclick="setTheme('system')"><i class="ph-light ph-circle-half"></i> Automático</button>
+        </div>
+      </div>
+    </div>
+    <div class="group-label">Pedir confirmação</div>
+    <div class="panel tight">
+      <div class="setting"><span>Desligar</span><label class="switch"><input type="checkbox" id="confirmShutdown" checked><i></i></label></div>
+      <div class="setting"><span>Reiniciar</span><label class="switch"><input type="checkbox" id="confirmRestart" checked><i></i></label></div>
+      <div class="setting"><span>Suspender</span><label class="switch"><input type="checkbox" id="confirmSleep" checked><i></i></label></div>
+      <div class="setting"><span>Bloquear</span><label class="switch"><input type="checkbox" id="confirmLock" checked><i></i></label></div>
+    </div>
+    <div class="group-label only-app">Notificações</div>
+    <div class="panel tight only-app"><div class="setting"><span>Status do PC</span><label class="switch"><input type="checkbox" id="notificationsEnabled" checked><i></i></label></div></div>
+    <div class="group-label">Painel do PC</div>
+    <div class="panel tight">
+      <div class="setting"><span>Painel e atalhos</span><button class="btn-mini" onclick="openPanelMenu('blocks')">Personalizar</button></div>
+    </div>
+    <div class="group-label only-app">Segurança</div>
+    <div class="panel tight only-app">
+      <div class="setting"><span>Código PIN</span><button class="btn-mini" id="pinBtn" onclick="openPinSettings()">Definir</button></div>
+      <div class="setting"><span>Bloqueio automático</span><select class="select" id="autolockSelect" onchange="onAutolockChange()"><option value="0">Desativado</option><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="30">30 min</option></select></div>
+    </div>
+    <button class="btn-outline danger full" onclick="logout()"><i class="ph-light ph-trash"></i> Remover todos os PCs</button>
+  </div>
+</div>
+
+<div id="aboutPage">
+  <header class="page-bar">
+    <button class="icon-btn" onclick="closeAbout()" aria-label="Voltar"><i class="ph-light ph-arrow-left"></i></button>
+    <div class="page-bar-mid"><div class="page-bar-title">Sobre</div></div>
+    <div style="width:40px;"></div>
+  </header>
+  <div class="page-body">
+    <div class="about-hero">
+      <div class="about-mark"><img src="logo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><span class="about-fallback" style="display:none;">N</span></div>
+      <div class="about-name">NeoShell</div>
+      <div class="about-ver mono">v<span class="app-version">2.8.0</span></div>
+    </div>
+    <div class="group-label">GitHub</div>
+    <div class="stat-grid">
+      <div class="stat"><div class="stat-label">Estrelas</div><div class="stat-value mono" id="ghStars">—</div></div>
+      <div class="stat"><div class="stat-label">Forks</div><div class="stat-value mono" id="ghForks">—</div></div>
+      <div class="stat"><div class="stat-label">Seguindo</div><div class="stat-value mono" id="ghWatchers">—</div></div>
+    </div>
+    <div class="group-label">Desenvolvedor original</div>
+    <div class="panel tight"><div class="dev-row"><i class="ph-light ph-user-circle"></i><div><div class="dev-name">rud1x</div><div class="dev-link mono">github.com/rud1x</div></div></div></div>
+    <div class="group-label">Descrição</div>
+    <div class="panel tight"><p class="about-desc">Aplicativo leve para controlar PCs com Windows ou Ubuntu pelo celular. Funciona na rede Wi-Fi local, sem serviços em nuvem.</p></div>
+    <button class="btn-outline full" onclick="openGitHub()"><i class="ph-light ph-github-logo"></i> Abrir no GitHub</button>
+  </div>
+</div>
+
+<div class="modal" id="updateDialog">
+  <div class="modal-box">
+    <div class="modal-title">Atualização disponível</div>
+    <div class="modal-desc" id="updateDesc">Há uma nova versão do NeoShell no GitHub</div>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closeUpdateDialog()">Depois</button><button class="btn-solid" onclick="openReleasePage()">Abrir</button></div>
+  </div>
+</div>
+
+<div class="modal" id="addDeviceDialog">
+  <div class="modal-box">
+    <div class="modal-title">Adicionar PC</div>
+    <div class="modal-desc">Use os dados mostrados na janela do NeoShell no computador</div>
+    <div class="field"><label>Nome</label><input type="text" id="addName" placeholder="Meu PC" /></div>
+    <div class="field">
+      <label>Ícone</label>
+      <div class="icon-picker device-icon-picker" id="addDeviceIconPicker">
+        <span class="icon-option selected" data-icon="desktop" onclick="selectDeviceIcon(this,'add')"><i class="ph-light ph-desktop"></i></span>
+        <span class="icon-option" data-icon="laptop" onclick="selectDeviceIcon(this,'add')"><i class="ph-light ph-laptop"></i></span>
+        <span class="icon-option" data-icon="game-controller" onclick="selectDeviceIcon(this,'add')"><i class="ph-light ph-game-controller"></i></span>
+        <span class="icon-option" data-icon="hard-drives" onclick="selectDeviceIcon(this,'add')"><i class="ph-light ph-hard-drives"></i></span>
+        <span class="icon-option" data-icon="briefcase" onclick="selectDeviceIcon(this,'add')"><i class="ph-light ph-briefcase"></i></span>
+      </div>
+    </div>
+    <div class="field"><label>Endereço IP</label><input type="text" id="addIp" placeholder="192.168.0.10" inputmode="decimal" /></div>
+    <div class="field"><label>Porta</label><input type="number" id="addPort" value="8000" inputmode="numeric" /></div>
+    <div class="field"><label>Chave de acesso</label><input type="text" id="addKey" placeholder="Sua chave" /></div>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closeAddDialog()">Cancelar</button><button class="btn-solid" onclick="submitAddDevice()">Adicionar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="editDialog">
+  <div class="modal-box">
+    <div class="modal-title">Editar PC</div>
+    <div class="field"><label>Nome</label><input type="text" id="editName" /></div>
+    <div class="field">
+      <label>Ícone</label>
+      <div class="icon-picker device-icon-picker" id="editDeviceIconPicker">
+        <span class="icon-option" data-icon="desktop" onclick="selectDeviceIcon(this,'edit')"><i class="ph-light ph-desktop"></i></span>
+        <span class="icon-option" data-icon="laptop" onclick="selectDeviceIcon(this,'edit')"><i class="ph-light ph-laptop"></i></span>
+        <span class="icon-option" data-icon="game-controller" onclick="selectDeviceIcon(this,'edit')"><i class="ph-light ph-game-controller"></i></span>
+        <span class="icon-option" data-icon="hard-drives" onclick="selectDeviceIcon(this,'edit')"><i class="ph-light ph-hard-drives"></i></span>
+        <span class="icon-option" data-icon="briefcase" onclick="selectDeviceIcon(this,'edit')"><i class="ph-light ph-briefcase"></i></span>
+      </div>
+    </div>
+    <div class="field"><label>Endereço IP</label><input type="text" id="editIp" inputmode="decimal" /></div>
+    <div class="field"><label>Porta</label><input type="number" id="editPort" inputmode="numeric" /></div>
+    <div class="field"><label>Chave</label><input type="text" id="editKey" /></div>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closeEditDialog()">Cancelar</button><button class="btn-solid" onclick="saveEdit()">Salvar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="browserDialog">
+  <div class="modal-box">
+    <div class="modal-title">Abrir no navegador</div>
+    <div class="modal-desc">Endereço ou termo de busca</div>
+    <div class="field"><input type="text" id="browserInput" placeholder="https://exemplo.com.br ou uma busca" /></div>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closeBrowserDialog()">Cancelar</button><button class="btn-solid" onclick="submitBrowserDialog()">Abrir</button></div>
+  </div>
+</div>
+
+<div class="modal" id="confirmDialog">
+  <div class="modal-box center">
+    <div class="confirm-mark"><i class="ph-light ph-warning-circle"></i></div>
+    <div class="modal-title" id="confirmTitle">Confirmação</div>
+    <div class="modal-desc" id="confirmDesc">Tem certeza?</div>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closeConfirm(false)">Cancelar</button><button class="btn-danger" onclick="closeConfirm(true)" id="confirmYesBtn">Sim</button></div>
+  </div>
+</div>
+
+<div class="modal" id="addCommandDialog">
+  <div class="modal-box">
+    <div class="modal-title" id="commandDialogTitle">Novo comando</div>
+    <div class="field"><label>Nome</label><input type="text" id="cmdName" placeholder="Abrir a Steam" /></div>
+    <div class="field">
+      <label>Ícone</label>
+      <div class="icon-picker" id="iconPicker">
+        <span class="icon-option selected" data-icon="lightning" onclick="selectIcon(this)"><i class="ph-light ph-lightning"></i></span>
+        <span class="icon-option" data-icon="game-controller" onclick="selectIcon(this)"><i class="ph-light ph-game-controller"></i></span>
+        <span class="icon-option" data-icon="folder" onclick="selectIcon(this)"><i class="ph-light ph-folder"></i></span>
+        <span class="icon-option" data-icon="music-notes" onclick="selectIcon(this)"><i class="ph-light ph-music-notes"></i></span>
+        <span class="icon-option" data-icon="globe" onclick="selectIcon(this)"><i class="ph-light ph-globe"></i></span>
+        <span class="icon-option" data-icon="camera" onclick="selectIcon(this)"><i class="ph-light ph-camera"></i></span>
+        <span class="icon-option" data-icon="desktop" onclick="selectIcon(this)"><i class="ph-light ph-desktop"></i></span>
+        <span class="icon-option" data-icon="target" onclick="selectIcon(this)"><i class="ph-light ph-target"></i></span>
+        <span class="icon-option" data-icon="wrench" onclick="selectIcon(this)"><i class="ph-light ph-wrench"></i></span>
+        <span class="icon-option" data-icon="note-pencil" onclick="selectIcon(this)"><i class="ph-light ph-note-pencil"></i></span>
+        <span class="icon-option" data-icon="fire" onclick="selectIcon(this)"><i class="ph-light ph-fire"></i></span>
+        <span class="icon-option" data-icon="rocket-launch" onclick="selectIcon(this)"><i class="ph-light ph-rocket-launch"></i></span>
+      </div>
+    </div>
+    <div class="field"><label>Comandos · um por linha</label><textarea id="cmdCommands" class="textarea"></textarea></div>
+    <label class="check-row"><input type="checkbox" id="cmdConfirm" /> Pedir confirmação antes de executar</label>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closeAddCommandDialog()">Cancelar</button><button class="btn-solid" onclick="saveCommand()">Salvar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="pinSetupDialog">
+  <div class="modal-box">
+    <div class="modal-title" id="pinSetupTitle">Definir PIN</div>
+    <div class="modal-desc" id="pinSetupDesc">Digite um código de 4 números</div>
+    <div class="field"><input type="password" id="pinInput1" maxlength="4" inputmode="numeric" placeholder="••••" class="pin-field" /></div>
+    <div class="field" id="pinInput2Wrap" style="display:none;"><input type="password" id="pinInput2" maxlength="4" inputmode="numeric" placeholder="Repita" class="pin-field" /></div>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closePinSetupDialog()">Cancelar</button><button class="btn-solid" onclick="submitPinSetup()">Continuar</button></div>
+  </div>
+</div>
+
+<div class="modal" id="pinResetDialog">
+  <div class="modal-box center">
+    <div class="confirm-mark"><i class="ph-light ph-warning-circle"></i></div>
+    <div class="modal-title">Redefinir o PIN?</div>
+    <div class="modal-desc">Todos os PCs, comandos e configurações salvos serão apagados.</div>
+    <div class="modal-actions"><button class="btn-ghost" onclick="closePinResetDialog()">Cancelar</button><button class="btn-danger" onclick="confirmPinReset()">Apagar e redefinir</button></div>
+  </div>
+</div>
+
+<div class="modal" id="commandMenu">
+  <div class="modal-box">
+    <div class="modal-title" id="commandMenuTitle">Comando</div>
+    <div class="stack" style="margin-top:16px;">
+      <button class="row-card" onclick="menuRunCommand()"><span class="row-icon"><i class="ph-light ph-play"></i></span><span class="row-text"><span class="row-title">Executar</span></span></button>
+      <button class="row-card" onclick="menuEditCommand()"><span class="row-icon"><i class="ph-light ph-pencil-simple"></i></span><span class="row-text"><span class="row-title">Editar</span></span></button>
+      <button class="row-card danger" onclick="menuDeleteCommand()"><span class="row-icon"><i class="ph-light ph-trash"></i></span><span class="row-text"><span class="row-title">Excluir</span></span></button>
+    </div>
+    <div class="modal-actions"><button class="btn-ghost full" onclick="closeCommandMenu()">Cancelar</button></div>
+  </div>
+</div>
+
+<div class="scrim sheet-scrim" id="panelMenuOverlay" onclick="closePanelMenu()">
+  <div class="sheet panel-menu" onclick="event.stopPropagation()">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-name">Painel do PC</div>
+        <div class="sheet-sub" id="panelMenuSub">Blocos e atalhos na tela</div>
+      </div>
+      <button class="icon-btn" onclick="closePanelMenu()" aria-label="Fechar"><i class="ph-light ph-x"></i></button>
+    </div>
+    <div class="segmented panel-tabs">
+      <button id="panelTabBlocks" onclick="setPanelTab('blocks')">Blocos</button>
+      <button id="panelTabPins" onclick="setPanelTab('pins')">Atalhos</button>
+    </div>
+    <div class="panel-menu-body" id="panelMenuBody"></div>
+    <div class="sheet-actions">
+      <button class="btn-outline" onclick="resetPanelConfig()"><i class="ph-light ph-arrow-counter-clockwise"></i> Restaurar</button>
+      <button class="btn-solid" onclick="closePanelMenu()">Concluir</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+<script src="screen.js"></script>
+</body>
+</html>

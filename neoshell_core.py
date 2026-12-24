@@ -1,0 +1,705 @@
+"""NeoShell: núcleo sem interface (configuração, ações do sistema e servidor HTTP).
+
+Nada aqui importa PyQt. A janela fica em NeoShell.py e só conversa com este módulo.
+As partes próprias do Linux ficam em neoshell_linux.py. As rotas HTTP são o contrato com o app Android (apk/www/app.js): mudou aqui, mude lá.
+"""
+import asyncio
+import collections
+import ctypes
+import hmac
+import json
+import os
+import secrets
+import socket
+import string
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import psutil
+
+VERSION = '2.8.0'
+UPSTREAM_VERSION = '2.4'      # versão do projeto original em que esta edição se baseia
+GITHUB_REPO = 'rud1x/NeoShell'
+GITHUB_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
+GITHUB_RELEASES = f'https://github.com/{GITHUB_REPO}/releases/latest'
+
+IS_WINDOWS = sys.platform == 'win32'
+FROZEN = getattr(sys, 'frozen', False)
+NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+if not IS_WINDOWS:
+    import neoshell_linux as linux
+
+# BASE_DIR: onde ficam os dados do usuário (ao lado do .exe; no Linux, na pasta pessoal).
+# RESOURCE_DIR: onde ficam os arquivos embutidos (pasta temporária do PyInstaller).
+SOURCE_DIR = Path(__file__).resolve().parent
+if IS_WINDOWS:
+    BASE_DIR = Path(sys.executable).resolve().parent if FROZEN else SOURCE_DIR
+else:
+    BASE_DIR = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share') / 'neoshell'
+RESOURCE_DIR = Path(getattr(sys, '_MEIPASS', SOURCE_DIR))
+STATIC_DIR = RESOURCE_DIR / 'static'
+# O painel do navegador é a mesma interface do app Android.
+WEB_DIR = RESOURCE_DIR / 'web' if FROZEN else SOURCE_DIR / 'apk' / 'www'
+
+CONFIG_FILE = BASE_DIR / '.neoshell' / 'config.json'
+APP_EXTENSIONS = ('.lnk', '.url', '.exe', '.bat') if IS_WINDOWS else ('.desktop', '.sh', '.appimage')
+
+
+# ============================================================
+# CONFIGURAÇÃO
+# ============================================================
+
+def generate_key(length=8):
+    alphabet = string.ascii_letters + string.digits
+    return ''.join(secrets.choice(alphabet) for _ in range(length))
+
+
+def _load_config():
+    data = {}
+    try:
+        data = json.loads(CONFIG_FILE.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        # Arquivo corrompido: guarda uma cópia e recomeça com o padrão.
+        try:
+            CONFIG_FILE.replace(CONFIG_FILE.with_suffix('.corrompido.json'))
+        except OSError:
+            pass
+    defaults = {
+        'secret_key': '',
+        'port': 8000,
+        'apps_path': str(BASE_DIR / 'NeoShellApps'),
+        'auto_start': False,
+        'auto_start_server': True,
+        'screen_enabled': True,     # permite ver e controlar a tela pelo celular
+        'firewall_port': 0,         # Linux: última porta em que já perguntamos sobre o firewall
+        'theme': 'system',          # 'light' | 'dark' | 'system'
+    }
+    cfg = {**defaults, **(data if isinstance(data, dict) else {})}
+    if not cfg['secret_key']:
+        cfg['secret_key'] = generate_key()
+    if cfg != data:
+        save_config(cfg)
+    return cfg
+
+
+def save_config(cfg=None):
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG_FILE.with_suffix('.tmp')
+    tmp.write_text(json.dumps(cfg or config, indent=2, ensure_ascii=False), encoding='utf-8')
+    tmp.chmod(0o600)      # contém a chave; no Windows não tem efeito
+    tmp.replace(CONFIG_FILE)
+
+
+config = _load_config()
+
+
+def apps_dir():
+    path = Path(config['apps_path'])
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def open_path(path):
+    os.startfile(str(path)) if IS_WINDOWS else linux.open_path(path)
+
+
+def list_apps():
+    apps = [{'name': f.stem, 'file': f.name} for f in apps_dir().iterdir()
+            if f.suffix.lower() in APP_EXTENSIONS]
+    return sorted(apps, key=lambda a: a['name'].lower())
+
+
+# ============================================================
+# ATUALIZAÇÕES
+# ============================================================
+
+def newer_version():
+    """Devolve a versão mais nova publicada no GitHub, ou None. Lança exceção sem internet."""
+    req = urllib.request.Request(GITHUB_API, headers={'User-Agent': 'NeoShell'})
+    with urllib.request.urlopen(req, timeout=6) as response:
+        tag = (json.loads(response.read().decode('utf-8')).get('tag_name') or '').lstrip('v')
+
+    def parts(v):
+        nums = [int(x) for x in v.split('.')]
+        return nums + [0] * (4 - len(nums))
+    return tag if tag and parts(tag) > parts(UPSTREAM_VERSION) else None
+
+
+# ============================================================
+# COMANDOS DO SISTEMA
+# ============================================================
+
+def run_cmd(cmd, timeout=10):
+    """Executa no cmd.exe ou, no Linux, no sh. Se o programa continuar aberto depois do tempo, conta como sucesso."""
+    try:
+        p = subprocess.Popen(cmd, shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+    except OSError as e:
+        return {'success': False, 'output': str(e)}
+    try:
+        out, _ = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Continua lendo: com a saída fechada, o programa aberto cairia ao escrever nela.
+        threading.Thread(target=p.communicate, daemon=True).start()
+        return {'success': True, 'output': 'Em execução'}
+    text = out.decode('oem' if IS_WINDOWS else 'utf-8', errors='replace').strip()
+    return {'success': p.returncode == 0, 'output': text}
+
+
+def _firewall_rule():
+    return f'NeoShell ({config["port"]})'
+
+
+def _firewall_add_args():
+    return (f'advfirewall firewall add rule name="{_firewall_rule()}" dir=in action=allow '
+            f'protocol=TCP localport={config["port"]}')
+
+
+def firewall_is_open():
+    return run_cmd(f'netsh advfirewall firewall show rule name="{_firewall_rule()}"', 5)['success']
+
+
+def ensure_firewall():
+    """Cria a regra se possível. Sem administrador falha calado: o Windows pergunta ao usuário."""
+    if IS_WINDOWS and not firewall_is_open():
+        run_cmd('netsh ' + _firewall_add_args(), 5)
+
+
+def should_ask_firewall():
+    """No Linux ninguém pergunta ao usuário, como o Windows faz. Pergunta uma vez por porta."""
+    return (not IS_WINDOWS and server.running and config['firewall_port'] != config['port']
+            and linux.firewall_active())
+
+
+def request_firewall_as_admin():
+    """Pede elevação (UAC ou senha) para criar a regra. True se o usuário aceitou."""
+    if not IS_WINDOWS:
+        return linux.request_firewall(config['port'])
+    return ctypes.windll.shell32.ShellExecuteW(None, 'runas', 'netsh', _firewall_add_args(), None, 0) > 32
+
+
+def local_ips():
+    """IPs IPv4 deste PC; o da rota padrão vem primeiro."""
+    main = None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(('8.8.8.8', 80))
+            main = s.getsockname()[0]
+    except OSError:
+        pass
+    ips = []
+    try:
+        stats = psutil.net_if_stats()
+        for name, addrs in psutil.net_if_addrs().items():
+            if name in stats and not stats[name].isup:
+                continue
+            for a in addrs:
+                if a.family == socket.AF_INET and not a.address.startswith(('127.', '169.254.')):
+                    ips.append(a.address)
+    except OSError:
+        pass
+    if main and not main.startswith('127.'):
+        ips = [main] + [i for i in ips if i != main]
+    return ips or ['127.0.0.1']
+
+
+def set_startup(enabled):
+    if not IS_WINDOWS:
+        return linux.set_startup(enabled, SOURCE_DIR / 'NeoShell.py')
+    import winreg
+    path = r'Software\Microsoft\Windows\CurrentVersion\Run'
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as key:
+        if enabled:
+            cmd = f'"{sys.executable}"' if FROZEN else f'"{sys.executable}" "{SOURCE_DIR / "NeoShell.py"}"'
+            winreg.SetValueEx(key, 'NeoShell', 0, winreg.REG_SZ, cmd + ' --hidden')
+        else:
+            try:
+                winreg.DeleteValue(key, 'NeoShell')
+            except FileNotFoundError:
+                pass
+
+
+# ============================================================
+# SOM E MÍDIA
+#
+# As APIs COM/WinRT exigem inicialização por thread, e o servidor abre uma thread por
+# requisição. Por isso cada API vive em um executor próprio, de uma thread só e permanente.
+# Os imports acontecem dentro dessas threads: NÃO mover para o topo do arquivo.
+# ============================================================
+
+_audio = ThreadPoolExecutor(1, 'audio')
+_media = ThreadPoolExecutor(1, 'midia')
+
+
+def _endpoint():
+    import comtypes  # noqa: F401  (inicializa o COM nesta thread)
+    from pycaw.pycaw import AudioUtilities
+    return AudioUtilities.GetSpeakers().EndpointVolume
+
+
+def _in_thread(executor, fn, fallback):
+    try:
+        return executor.submit(fn).result(timeout=4)
+    except Exception as e:
+        return {'success': False, 'error': str(e) or type(e).__name__, **fallback}
+
+
+def get_volume():
+    if not IS_WINDOWS:
+        return _in_thread(_audio, linux.get_volume, {'level': 0, 'muted': False})
+
+    def work():
+        v = _endpoint()
+        return {'success': True, 'level': round(v.GetMasterVolumeLevelScalar() * 100), 'muted': bool(v.GetMute())}
+    return _in_thread(_audio, work, {'level': 0, 'muted': False})
+
+
+def set_volume(level):
+    level = max(0, min(100, int(level)))
+    if not IS_WINDOWS:
+        return _in_thread(_audio, lambda: linux.set_volume(level), {})
+
+    def work():
+        v = _endpoint()
+        v.SetMasterVolumeLevelScalar(level / 100.0, None)
+        if v.GetMute():
+            v.SetMute(0, None)
+        return {'success': True, 'level': level}
+    return _in_thread(_audio, work, {})
+
+
+def toggle_mute():
+    if not IS_WINDOWS:
+        return _in_thread(_audio, linux.toggle_mute, {})
+
+    def work():
+        v = _endpoint()
+        muted = not v.GetMute()
+        v.SetMute(muted, None)
+        return {'success': True, 'muted': muted}
+    return _in_thread(_audio, work, {})
+
+
+def _media_call(use_session):
+    def work():
+        import winrt.windows.media.control as wmc
+
+        async def main():
+            manager = await wmc.GlobalSystemMediaTransportControlsSessionManager.request_async()
+            session = manager.get_current_session()
+            if not session:
+                return {'success': False, 'error': 'Nenhuma mídia em reprodução'}
+            return await use_session(session)
+        return asyncio.run(main())
+    return _in_thread(_media, work, {})
+
+
+def media_command(action):
+    if not IS_WINDOWS:
+        return _in_thread(_media, lambda: linux.media_command(action), {})
+
+    async def use(session):
+        method = {'playpause': 'try_toggle_play_pause_async', 'next': 'try_skip_next_async',
+                  'prev': 'try_skip_previous_async', 'stop': 'try_stop_async'}[action]
+        return {'success': bool(await getattr(session, method)())}
+    return _media_call(use)
+
+
+def current_track():
+    if not IS_WINDOWS:
+        return _in_thread(_media, linux.current_track, {})
+
+    async def use(session):
+        info = await session.try_get_media_properties_async()
+        playback = session.get_playback_info()
+        return {'success': True, 'title': info.title or '', 'artist': info.artist or '',
+                'album': info.album_title or '',
+                'is_playing': bool(playback and playback.playback_status.value == 4)}
+    return _media_call(use)
+
+
+# ============================================================
+# MONITOR (CPU, memória, disco, temperatura)
+# ============================================================
+
+class _Nvidia:
+    """Lê a placa NVIDIA pela NVML, que vem no driver do Windows e no do Linux."""
+
+    class Memory(ctypes.Structure):         # nvmlMemory_v2_t: não conta a parte reservada pelo driver
+        _fields_ = [('version', ctypes.c_uint)] + [(n, ctypes.c_ulonglong) for n in ('total', 'reserved', 'free', 'used')]
+
+    def __init__(self):
+        self.lib = ctypes.CDLL('nvml.dll' if IS_WINDOWS else 'libnvidia-ml.so.1')
+        self._call('nvmlInit_v2')
+
+    def _call(self, name, *args):
+        code = getattr(self.lib, name)(*args)
+        if code:
+            raise OSError(f'{name}: erro {code}')
+
+    def read(self):
+        """Lista de (uso em %, VRAM usada, VRAM total), em bytes."""
+        count, found = ctypes.c_uint(), []
+        self._call('nvmlDeviceGetCount_v2', ctypes.byref(count))
+        for i in range(count.value):
+            device, usage = ctypes.c_void_p(), (ctypes.c_uint * 2)()        # usage: GPU e memória
+            memory = self.Memory(version=ctypes.sizeof(self.Memory) | 2 << 24)
+            self._call('nvmlDeviceGetHandleByIndex_v2', i, ctypes.byref(device))
+            self._call('nvmlDeviceGetUtilizationRates', device, usage)
+            self._call('nvmlDeviceGetMemoryInfo_v2', device, ctypes.byref(memory))
+            found.append((usage[0], memory.used, memory.total))
+        return found
+
+
+class Monitor(threading.Thread):
+    """Mede em segundo plano; a janela e a API só leem o último valor."""
+    INTERVAL = 1.5
+
+    def __init__(self):
+        super().__init__(daemon=True, name='monitor')
+        self.history = {k: collections.deque(maxlen=60) for k in ('cpu', 'ram', 'gpu')}
+        self.last = {'success': True, 'cpu': 0, 'ram': 0, 'disk': 0, 'temp': None, 'ram_used': 0, 'ram_total': 0,
+                     'gpu': None, 'vram_used': None, 'vram_total': None}
+        self.details = {}
+        self._temp_retry_at = 0
+        self._nvidia = None         # False: este PC não tem a NVML
+
+    def _temperature(self):
+        """No Windows, só existe se o LibreHardwareMonitor ou o OpenHardwareMonitor estiver aberto."""
+        if not IS_WINDOWS:
+            return linux.temperature()
+        if time.monotonic() < self._temp_retry_at:
+            return None
+        try:
+            import pythoncom
+            pythoncom.CoInitialize()
+            import wmi
+        except Exception:
+            self._temp_retry_at = float('inf')
+            return None
+        for namespace in ('LibreHardwareMonitor', 'OpenHardwareMonitor'):
+            try:
+                for s in wmi.WMI(namespace='root\\' + namespace).Sensor(SensorType='Temperature'):
+                    if 'CPU' in s.Name:
+                        return int(s.Value)
+            except Exception:
+                continue
+        self._temp_retry_at = time.monotonic() + 60
+        return None
+
+    def _gpu(self):
+        """(uso em %, VRAM usada, VRAM total) da placa com mais memória, ou três None."""
+        found = []
+        if self._nvidia is None:
+            try:
+                self._nvidia = _Nvidia()
+            except (OSError, AttributeError):
+                self._nvidia = False
+        if self._nvidia:
+            try:
+                found = self._nvidia.read()
+            except OSError:                     # acontece ao voltar da suspensão: conecta de novo na próxima leitura
+                self._nvidia = None
+            except AttributeError:              # driver antigo demais
+                self._nvidia = False
+        if not found and not IS_WINDOWS:
+            found = linux.amd_gpus()
+        return max(found, key=lambda g: g[2], default=(None, None, None))
+
+    def run(self):
+        drive = os.environ.get('SystemDrive', 'C:') + '\\' if IS_WINDOWS else '/'
+        psutil.cpu_percent()
+        while True:
+            time.sleep(self.INTERVAL)
+            try:
+                mem, disk = psutil.virtual_memory(), psutil.disk_usage(drive)
+                cpu = psutil.cpu_percent()
+                gpu, vram_used, vram_total = self._gpu()
+                self.last = {'success': True, 'cpu': round(cpu, 1), 'ram': round(mem.percent, 1),
+                             'disk': round(disk.percent, 1), 'temp': self._temperature(),
+                             'ram_used': mem.total - mem.available, 'ram_total': mem.total,
+                             'gpu': gpu, 'vram_used': vram_used, 'vram_total': vram_total}
+                self.details = {'disk_free': disk.free, 'disk_total': disk.total, 'drive': drive[:2]}
+                self.history['cpu'].append(cpu)
+                self.history['ram'].append(mem.percent)
+                self.history['gpu'].append(gpu or 0)
+            except Exception as e:
+                self.last = {**self.last, 'success': False, 'error': str(e)}
+
+
+monitor = Monitor()
+
+
+# ============================================================
+# SERVIDOR HTTP
+# ============================================================
+
+MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+        '.js': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
+        '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2'}
+
+# Ações sem parâmetro: rota -> comando.
+SIMPLE_COMMANDS = {
+    'lock': 'rundll32.exe user32.dll,LockWorkStation',
+    'sleep': 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0',
+    'shutdown': 'shutdown /s /t 10',
+    'reboot': 'shutdown /r /t 10',
+    'minimize_all': 'powershell -NoProfile -c "(New-Object -ComObject Shell.Application).MinimizeAll()"',
+    'task_manager': 'start taskmgr',
+    'close_app': 'powershell -NoProfile -c "(New-Object -ComObject WScript.Shell).SendKeys(\'%{F4}\')"',
+    'explorer': 'start explorer',
+} if IS_WINDOWS else linux.COMMANDS
+
+
+def screen_info():
+    off = {'success': True, 'enabled': False, 'monitors': []}
+    if not config['screen_enabled']:
+        return off
+    import neoshell_screen as screen
+    try:
+        found = screen.monitors()
+    except OSError:             # Linux sem GNOME
+        return off
+    return {'success': True, 'enabled': True, 'monitors': [{'width': m[2], 'height': m[3]} for m in found]}
+
+
+def screen_sessions():
+    """Celulares vendo a tela agora: lista de (ip, segundos)."""
+    screen = sys.modules.get('neoshell_screen')
+    return [(s.ip, time.time() - s.started) for s in list(screen.sessions)] if screen else []
+
+
+def close_screen_sessions():
+    if 'neoshell_screen' in sys.modules:
+        sys.modules['neoshell_screen'].close_all()
+
+
+# Último celular que se conectou com a chave certa: (ip, horário).
+last_client = None
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 30
+
+    def end_headers(self):
+        # O app Android roda em outra origem (http://localhost), por isso o CORS aberto.
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Device-Key, Authorization')
+        self.send_header('Access-Control-Max-Age', '86400')
+        super().end_headers()
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, status, body=b'', mime='application/json; charset=utf-8'):
+        self.send_response(status)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-cache')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, data, status=200):
+        self._send(status, json.dumps(data).encode('utf-8'))
+
+    def _parse(self):
+        url = urllib.parse.urlsplit(self.path)
+        self.route = url.path
+        self.query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+
+    def _authorized(self):
+        global last_client
+        ok = hmac.compare_digest(self.query.get('key', '').encode(), config['secret_key'].encode())
+        if ok:
+            last_client = (self.client_address[0], time.time())
+        else:
+            self._json({'success': False, 'error': 'Chave inválida'}, 401)
+        return ok
+
+    def _body(self):
+        size = min(int(self.headers.get('Content-Length') or 0), 1_000_000)
+        return json.loads(self.rfile.read(size).decode('utf-8') or '{}')
+
+    def do_OPTIONS(self):
+        self._send(200)
+
+    def do_GET(self):
+        self._parse()
+        if not self.route.startswith('/api/'):
+            return self._static()
+        if not self._authorized():
+            return
+        if self.route == '/api/screen/ws':
+            return self._screen()
+        handlers = {
+            '/api/status': lambda: {'status': 'online', 'time': datetime.now().isoformat()},
+            '/api/ping': lambda: {'online': True, 'ip': local_ips()[0], 'name': socket.gethostname(),
+                                  'system': 'windows' if IS_WINDOWS else 'linux'},
+            '/api/media/now': current_track,
+            '/api/volume/get': get_volume,
+            '/api/monitor': lambda: monitor.last,
+            '/api/screen/info': screen_info,
+            '/api/apps': lambda: {'apps': list_apps(), 'path': str(apps_dir())},
+        }
+        fn = handlers.get(self.route)
+        if not fn:
+            return self._json({'success': False, 'error': 'Rota não encontrada'}, 404)
+        self._json(fn())
+
+    def _screen(self):
+        """Troca o HTTP por WebSocket e entrega a conexão ao servidor de tela."""
+        key = self.headers.get('Sec-WebSocket-Key')
+        if not config['screen_enabled']:
+            return self._json({'success': False, 'error': 'O controle de tela está desativado neste PC'}, 403)
+        if not key or self.headers.get('Upgrade', '').lower() != 'websocket':
+            return self._json({'success': False, 'error': 'Esperado um WebSocket'}, 400)
+        import neoshell_screen as screen
+        self.close_connection = True
+        self.connection.settimeout(screen.SOCKET_TIMEOUT)
+        self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.wfile.write(screen.WebSocket.handshake(key))
+        monitor = self.query.get('monitor', '0')
+        try:
+            screen.serve(screen.WebSocket(self.connection, self.rfile), self.client_address[0], socket.gethostname(),
+                         int(monitor) if monitor.isdigit() else 0, self.query.get('mode', 'balanced'),
+                         self.query.get('view') == '1', STATIC_DIR / 'fonts' / 'NeoShellSans.ttf')
+        except (screen.Closed, OSError):
+            pass
+
+    def _static(self):
+        name = urllib.parse.unquote(self.route).lstrip('/') or 'index.html'
+        root = WEB_DIR.resolve()
+        path = (root / name).resolve()
+        # Sem esta checagem, "/../.neoshell/config.json" entregaria a chave de acesso sem senha.
+        if not path.is_relative_to(root) or not path.is_file():
+            return self._send(404, 'Não encontrado'.encode(), 'text/plain; charset=utf-8')
+        self._send(200, path.read_bytes(), MIME.get(path.suffix.lower(), 'application/octet-stream'))
+
+    def do_POST(self):
+        self._parse()
+        if not self._authorized():
+            return
+        try:
+            result = self._action()
+        except Exception as e:
+            result = {'success': False, 'error': str(e)}
+        if result is None:
+            return self._json({'success': False, 'error': 'Rota não encontrada'}, 404)
+        self._json(result)
+
+    def _action(self):
+        action = self.route[len('/api/'):] if self.route.startswith('/api/') else ''
+
+        if action in SIMPLE_COMMANDS:
+            result = run_cmd(SIMPLE_COMMANDS[action])
+            # Os demais comandos devolvem códigos de saída que não indicam falha.
+            failed = action in ('shutdown', 'reboot') and not result['success']
+            return {'success': not failed, 'error': result['output'] if failed else ''}
+
+        if not IS_WINDOWS and action in linux.SHORTCUTS:
+            linux.press_shortcut(*linux.SHORTCUTS[action])
+            return {'success': True}
+
+        if action.startswith('media/') and action[6:] in ('playpause', 'next', 'prev', 'stop'):
+            return media_command(action[6:])
+        if action == 'volume/set':
+            return set_volume(self.query.get('level', 50))
+        if action == 'volume/mute':
+            return toggle_mute()
+
+        if action == 'open_browser':
+            text = self.query.get('query', '').strip()
+            if not text:
+                return {'success': False, 'error': 'Nada para abrir'}
+            if not text.startswith(('http://', 'https://')):
+                text = 'https://www.google.com/search?q=' + urllib.parse.quote_plus(text)
+            return {'success': webbrowser.open(text)}
+
+        if action == 'command':
+            cmd = str(self._body().get('cmd', '')).strip()
+            return run_cmd(cmd) if cmd else {'success': False, 'error': 'Nenhum comando'}
+        if action == 'command/batch':
+            commands = [str(c) for c in self._body().get('commands', []) if str(c).strip()]
+            return {'success': True, 'results': [{'cmd': c, 'success': run_cmd(c)['success']} for c in commands]}
+
+        if action.startswith('run/'):
+            name = urllib.parse.unquote(action[4:])
+            # Só abre o que está na lista da pasta de aplicativos.
+            if not any(a['file'] == name for a in list_apps()):
+                return {'success': False, 'error': 'Aplicativo não encontrado'}
+            open_path(apps_dir() / name)
+            return {'success': True}
+        if action == 'open_apps_folder':
+            open_path(apps_dir())
+            return {'success': True}
+        return None
+
+
+class _HTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    # No Windows, SO_REUSEADDR deixaria dois programas dividirem a mesma porta sem erro.
+    allow_reuse_address = not IS_WINDOWS
+
+    def server_bind(self):
+        if IS_WINDOWS:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        # Pula o getfqdn() do HTTPServer, que trava vários segundos em redes sem DNS reverso.
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+class Server:
+    """Liga e desliga o servidor. Estados: running e error."""
+
+    def __init__(self):
+        self._http = None
+        self.error = None
+
+    @property
+    def running(self):
+        return self._http is not None
+
+    def start(self):
+        if self.running:
+            return True
+        self.error = None
+        try:
+            http = _HTTPServer(('0.0.0.0', int(config['port'])), Handler)
+        except OSError:
+            self.error = (f'A porta {config["port"]} já está em uso por outro programa. '
+                          'Escolha outra em Configurações.')
+            return False
+        self._http = http
+        threading.Thread(target=http.serve_forever, kwargs={'poll_interval': .2}, daemon=True).start()
+        threading.Thread(target=ensure_firewall, daemon=True).start()
+        return True
+
+    def stop(self):
+        http, self._http = self._http, None
+        self.error = None
+        close_screen_sessions()
+        if http:
+            http.shutdown()
+            http.server_close()
+
+
+server = Server()
+
+
+def pairing_uri(ip):
+    """Texto do QR Code. O app lê com a expressão NEOSHELL://IP:PORTA?key=CHAVE."""
+    return f'NEOSHELL://{ip}:{config["port"]}?key={config["secret_key"]}'
