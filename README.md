@@ -16,7 +16,7 @@ Versão 2.8.0, modificada a partir do [NeoShell 2.4 de rud1x](https://github.com
 
 ## Começar no Windows
 
-1. Abra `dist\NeoShell.exe`. Não precisa instalar. Funciona no Windows 10 e no 11, de 64 bits.
+1. Abra `dist\NeoShell-Windows.exe`. Não precisa instalar. Funciona no Windows 10 e no 11, de 64 bits.
 2. O programa não tem assinatura digital, então o Windows pode mostrar um aviso do SmartScreen. Clique em **Mais informações** e em **Executar assim mesmo**.
 3. Se o Firewall do Windows perguntar, permita o acesso em **redes privadas**.
 4. A página **Início** mostra o QR Code para conectar o celular.
@@ -32,7 +32,7 @@ Funciona no Ubuntu 26.04 com a área de trabalho padrão (GNOME em Wayland).
 1. Na pasta do projeto, instale o pacote. O `apt` baixa o que faltar:
 
    ```sh
-   sudo apt install ./dist/neoshell_2.8.0_all.deb
+   sudo apt install ./dist/neoshell-Ubuntu.deb
    ```
 
 2. Abra o **NeoShell** no menu de aplicativos.
@@ -47,7 +47,9 @@ Para remover: `sudo apt remove neoshell`. Se o NeoShell abre junto com o sistema
 
 **Pelo navegador, sem instalar nada:** abra no celular o endereço mostrado na página Início (por exemplo, `http://192.168.0.10:8000`) e digite a chave.
 
-**Pelo app Android:** toque em **Adicionar PC** e em **Ler QR Code**. O APK em português ainda precisa ser compilado; veja abaixo.
+Instale dist/NeoShell-Android.apk no seu Android
+
+**Pelo app Android:** toque em **Adicionar PC** e em **Ler QR Code**.
 
 ## Controlar a tela
 
