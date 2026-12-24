@@ -46,18 +46,31 @@ A pessoa quer a mesma informação em todos. Não mude nome, formato ou campo em
 - O formato está em dois lugares que devem dar o mesmo texto: `usage` (`NeoShell.py`) e `usageText` (`app.js`).
 - Sem placa compatível, `gpu`, `vram_used` e `vram_total` são `null` (`None`) e o medidor some. Nunca mande 0 para dizer "não sei".
 - Com mais de uma placa, vale a que tem mais VRAM.
-- A coleta fica só em `Monitor._gpu` (`neoshell_core.py`). A janela e o app já estão prontos: não crie outra tela nem outra rota.
+- A coleta fica só em `Monitor._gpu` (`neoshell_core.py`). A janela e o app só mostram o valor: não crie outra tela nem outra rota.
 
-### Tarefa no Windows
+De onde vem cada leitura. Toda fonte devolve a mesma lista de `(uso em %, VRAM usada em bytes, VRAM total em bytes)`:
 
-1. **NVIDIA:** `_Nvidia` já é comum aos dois sistemas e usa a `nvml.dll` do driver. Só confira se funciona, também dentro do `.exe`, comparando com `nvidia-smi`.
-2. **AMD e Intel:** falta fazer. Em `Monitor._gpu`, quando `found` estiver vazio e `IS_WINDOWS` for verdadeiro, chame uma função nova que devolva a mesma lista de `(uso em %, VRAM usada em bytes, VRAM total em bytes)`. Caminho sugerido, ainda não testado:
-   - Uso: contadores `Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine`, em `root\cimv2`. Some `UtilizationPercentage` dos processos por motor e use o motor mais ocupado, como o Gerenciador de Tarefas.
-   - VRAM usada: `DedicatedUsage`, em `Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory`.
-   - VRAM total: `HardwareInformation.qwMemorySize`, no registro, em `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000`, `0001`... Não use `AdapterRAM`: ele para em 4 GB.
-   - Siga o cuidado de `_temperature`: `CoInitialize` na thread do monitor, imports dentro da função e nova tentativa só depois de um tempo, se falhar.
-3. Rode com `--screenshots`, confira os dois temas e compile o `.exe`.
-4. Atualize `README.md`, `CHANGELOG.md` e o trecho sobre a GPU em `ARQUITETURA.md`, e apague esta tarefa quando terminar.
+| Placa | Windows | Ubuntu |
+|---|---|---|
+| NVIDIA | `_Nvidia` (NVML) | `_Nvidia` (NVML) |
+| AMD | `_WindowsGpu` | `amd_gpus` (`neoshell_linux.py`) |
+| Intel | `_WindowsGpu` | não informa: o medidor some |
+
+Cuidados com `_WindowsGpu`:
+
+- Use `PdhAddEnglishCounterW`. Com `PdhAddCounterW`, os nomes em inglês falham no Windows em português.
+- A VRAM total vem do DXGI, não do WMI: `AdapterRAM` para em 4 GB. O LUID liga a placa do DXGI ao contador.
+- O uso soma os processos de cada motor e vale o motor mais ocupado, como no Gerenciador de Tarefas.
+- Vídeo integrado (menos de 1 GB próprio) conta também a memória compartilhada, que é parte da RAM. Ele só aparece se não houver placa dedicada.
+
+### Tarefa no Windows: conferir em um PC real
+
+O código está pronto e o `.exe` foi compilado, mas os contadores da GPU só foram testados com uma `pdh.dll` simulada, no Wine. Falta:
+
+1. Rodar `.venv\Scripts\python teste_windows.py`. Ele mostra a leitura da NVML e a dos contadores do Windows.
+2. Comparar com o Gerenciador de Tarefas (aba Desempenho, GPU) e, se for NVIDIA, com `nvidia-smi`. Diferença pequena é normal: as medições não acontecem no mesmo instante.
+3. Abrir `dist\NeoShell.exe` e conferir se a janela e o celular mostram os mesmos valores.
+4. Se algo estiver errado, corrigir em `_WindowsGpu`, rodar o teste e compilar de novo. Depois, apagar esta tarefa.
 
 ## Versão
 
@@ -68,6 +81,7 @@ A versão aparece em seis lugares: `VERSION` (`neoshell_core.py`), `CURRENT_VERS
 ```bat
 .venv\Scripts\python NeoShell.py
 .venv\Scripts\python NeoShell.py --screenshots C:\pasta
+.venv\Scripts\python teste_windows.py
 node --check apk\www\app.js
 node --check apk\www\screen.js
 ```
@@ -90,7 +104,7 @@ Compilar: `compilar-windows.bat`, `compilar-linux.sh` e `apk\compilar-apk.bat`.
 
 ## Pendências
 
-- Conferir no Windows a versão 2.8.0: o código comum mudou e só foi testado no Ubuntu.
+- Conferir a versão 2.8.0 em um Windows real, começando pela GPU (veja a tarefa em "Medidores").
 - Testar no Ubuntu mais de um monitor, escala acima de 100% e suspender, reiniciar e desligar de verdade.
 - Testar o controle da tela em um Windows real: desempenho, mais de um monitor, telas com escala acima de 100% e ponteiro do mouse na imagem.
 - Testar música, volume, energia, firewall e temperatura em um Windows real. O `.exe` foi compilado e testado no Wine, que não oferece essas funções.

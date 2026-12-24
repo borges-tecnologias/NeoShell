@@ -5,7 +5,9 @@
 - Uso da GPU em porcentagem e da VRAM em GB, como `1 GB / 16 GB`, na janela do PC e no celular.
 - A memória RAM também aparece em GB no celular, no mesmo formato.
 - `/api/monitor` ganhou `ram_used`, `ram_total`, `gpu`, `vram_used` e `vram_total`. Os campos antigos continuam iguais.
-- Funciona com placas NVIDIA e, no Ubuntu, também com AMD. Sem placa compatível, o medidor da GPU não aparece.
+- No Windows, funciona com placas NVIDIA, AMD e Intel; no Ubuntu, com NVIDIA e AMD. Sem placa compatível, o medidor da GPU não aparece.
+- No vídeo integrado, o Windows mostra também a memória compartilhada, que é parte da RAM.
+- Novo `teste_windows.py`: testa a leitura da GPU e mostra os valores do PC.
 
 ## 2.7.0 (24/12/2026)
 

@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -363,6 +364,118 @@ class _Nvidia:
         return found
 
 
+class _WindowsGpu:
+    """Lê qualquer placa (AMD, Intel ou NVIDIA) no Windows 10 e 11, pelas mesmas fontes do Gerenciador de Tarefas.
+
+    O uso e a VRAM ocupada vêm dos contadores de desempenho (PDH); a VRAM total, do DXGI. O LUID liga os dois.
+    """
+    ENGINES, DEDICATED, SHARED = (r'\GPU Engine(*)\Utilization Percentage', r'\GPU Adapter Memory(*)\Dedicated Usage',
+                                  r'\GPU Adapter Memory(*)\Shared Usage')
+    MORE_DATA, DOUBLE_NO_CAP = 0x800007D2, 0x200 | 0x8000
+
+    class Item(ctypes.Structure):           # PDH_FMT_COUNTERVALUE_ITEM_W
+        _fields_ = [('name', ctypes.c_wchar_p), ('status', ctypes.c_uint32), ('value', ctypes.c_double)]
+
+    class Adapter(ctypes.Structure):        # DXGI_ADAPTER_DESC1
+        _fields_ = [('name', ctypes.c_wchar * 128), ('ids', ctypes.c_uint32 * 4), ('dedicated', ctypes.c_size_t),
+                    ('system', ctypes.c_size_t), ('shared', ctypes.c_size_t),
+                    ('luid_low', ctypes.c_uint32), ('luid_high', ctypes.c_uint32), ('flags', ctypes.c_uint32)]
+
+    def __init__(self):
+        self.adapters = self._adapters()
+        if not self.adapters:
+            raise OSError('nenhuma placa de vídeo')
+        self.pdh = ctypes.WinDLL('pdh')
+        self.query, self.counters = ctypes.c_void_p(), {}
+        self._call('PdhOpenQueryW', None, None, ctypes.byref(self.query))
+        try:
+            for path in (self.ENGINES, self.DEDICATED, self.SHARED):
+                counter = ctypes.c_void_p()
+                # "English": os nomes dos contadores são traduzidos no Windows em português.
+                self._call('PdhAddEnglishCounterW', self.query, path, None, ctypes.byref(counter))
+                self.counters[path] = counter
+            self._call('PdhCollectQueryData', self.query)       # o uso é a diferença entre duas coletas
+        except OSError:
+            self.close()
+            raise
+
+    def close(self):
+        self.pdh.PdhCloseQuery(self.query)
+
+    def _call(self, name, *args):
+        code = getattr(self.pdh, name)(*args) & 0xFFFFFFFF
+        if code:
+            raise OSError(f'{name}: erro {code:#x}')
+
+    @classmethod
+    def _adapters(cls):
+        """{luid: (memória dedicada, memória compartilhada)}, em bytes, sem as placas simuladas por software."""
+        def method(obj, index, *types):     # chama um método COM pela posição na tabela
+            table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+            call = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, *types)(table[index])
+            return lambda *args: call(obj, *args)
+
+        iid = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID('770aae78-f26f-4dba-a829-253c83d1b387').bytes_le)
+        factory, found = ctypes.c_void_p(), {}
+        if ctypes.WinDLL('dxgi').CreateDXGIFactory1(iid, ctypes.byref(factory)):
+            raise OSError('DXGI indisponível')
+        try:
+            for i in range(32):
+                adapter, desc = ctypes.c_void_p(), cls.Adapter()
+                if method(factory, 12, ctypes.c_uint32, ctypes.c_void_p)(i, ctypes.byref(adapter)):     # EnumAdapters1
+                    break
+                try:
+                    failed = method(adapter, 10, ctypes.c_void_p)(ctypes.byref(desc))                   # GetDesc1
+                finally:
+                    method(adapter, 2)()                                                                # Release
+                if not failed and not desc.flags & 2:           # 2: DXGI_ADAPTER_FLAG_SOFTWARE
+                    found[f'luid_0x{desc.luid_high:08x}_0x{desc.luid_low:08x}'] = (desc.dedicated, desc.shared)
+        finally:
+            method(factory, 2)()
+        return found
+
+    def _values(self, path):
+        """Lista de (nome da instância, valor) de um contador."""
+        size, count, buffer = ctypes.c_uint32(), ctypes.c_uint32(), None
+        for _ in range(4):                  # a lista pode crescer entre uma chamada e outra
+            code = self.pdh.PdhGetFormattedCounterArrayW(self.counters[path], self.DOUBLE_NO_CAP, ctypes.byref(size),
+                                                         ctypes.byref(count), buffer) & 0xFFFFFFFF
+            if code != self.MORE_DATA:
+                break
+            buffer = ctypes.create_string_buffer(size.value)
+        if code or not buffer:
+            raise OSError(f'{path}: erro {code:#x}')
+        items = ctypes.cast(buffer, ctypes.POINTER(self.Item))
+        return [(items[i].name.lower(), items[i].value) for i in range(count.value) if items[i].status in (0, 1)]
+
+    def read(self):
+        """Lista de (uso em %, VRAM usada, VRAM total), em bytes."""
+        self._call('PdhCollectQueryData', self.query)
+        return self.combine(self.adapters, *map(self._values, (self.ENGINES, self.DEDICATED, self.SHARED)))
+
+    @staticmethod
+    def combine(adapters, engines, dedicated, shared):
+        """Junta as leituras por placa. Exemplo de instância: pid_4_luid_0x00000000_0x0000c2a1_phys_0_eng_0_engtype_3d."""
+        def total(values, luid):
+            return int(sum(v for name, v in values if luid in name))
+
+        load = collections.Counter()        # soma os processos de cada motor; vale o motor mais ocupado
+        for name, value in engines:
+            load[name[name.find('luid_'):]] += value
+        cards, integrated = [], []
+        for luid, (own, borrowed) in adapters.items():
+            if not any(luid in name for name, _ in dedicated):
+                continue                    # placa sem contador, ou o LUID mudou porque o driver reiniciou
+            usage = round(min(100, max((v for name, v in load.items() if luid in name), default=0)))
+            if own >= 1 << 30:
+                cards.append((usage, total(dedicated, luid), own))
+            else:                           # vídeo integrado: usa a memória RAM, como "Memória da GPU" no Gerenciador
+                integrated.append((usage, total(dedicated, luid) + total(shared, luid), own + borrowed))
+        if not cards and not integrated:
+            raise OSError('nenhuma placa com contador')
+        return cards or integrated          # a parte da RAM não pode ganhar da VRAM de uma placa de verdade
+
+
 class Monitor(threading.Thread):
     """Mede em segundo plano; a janela e a API só leem o último valor."""
     INTERVAL = 1.5
@@ -375,6 +488,8 @@ class Monitor(threading.Thread):
         self.details = {}
         self._temp_retry_at = 0
         self._nvidia = None         # False: este PC não tem a NVML
+        self._windows_gpu = None
+        self._gpu_retry_at = 0
 
     def _temperature(self):
         """No Windows, só existe se o LibreHardwareMonitor ou o OpenHardwareMonitor estiver aberto."""
@@ -414,9 +529,27 @@ class Monitor(threading.Thread):
                 self._nvidia = None
             except AttributeError:              # driver antigo demais
                 self._nvidia = False
-        if not found and not IS_WINDOWS:
-            found = linux.amd_gpus()
+        if not found:
+            found = self._gpu_from_windows() if IS_WINDOWS else linux.amd_gpus()
         return max(found, key=lambda g: g[2], default=(None, None, None))
+
+    def _gpu_from_windows(self):
+        """Placas sem NVML. Se a leitura falhar, conecta de novo; se nem conectar, só tenta depois de 60 s."""
+        if self._windows_gpu is None:
+            if time.monotonic() < self._gpu_retry_at:
+                return []
+            try:
+                self._windows_gpu = _WindowsGpu()
+            except (OSError, AttributeError):
+                self._gpu_retry_at = time.monotonic() + 60
+            return []                           # a primeira leitura só existe na próxima medição
+        try:
+            return self._windows_gpu.read()
+        except OSError:                         # driver reiniciado ou volta da suspensão
+            self._windows_gpu.close()
+            self._windows_gpu = None
+            self._gpu_retry_at = time.monotonic() + 5
+            return []
 
     def run(self):
         drive = os.environ.get('SystemDrive', 'C:') + '\\' if IS_WINDOWS else '/'

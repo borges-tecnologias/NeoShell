@@ -28,6 +28,7 @@ Não há servidor externo. A única chamada à internet é a consulta de versão
 | `NeoShell.spec`, `version_info.txt` | Receita do PyInstaller e dados de versão do `.exe`. |
 | `compilar-linux.sh` | Gera o pacote `.deb`. |
 | `teste_linux.py` | Testes do teclado, do volume e dos atalhos no Linux. |
+| `teste_windows.py` | Testes da leitura da GPU no Windows. Mostra também os valores do PC. |
 | `compilar-windows.bat`, `apk/compilar-apk.bat` | Compilação com dois cliques. |
 | `_original/` | Arquivos da versão 2.4 antes das mudanças. Só para consulta. |
 
@@ -102,7 +103,7 @@ O núcleo e o servidor de tela são os mesmos. Fora do Windows, `neoshell_core.p
 - **Servidor:** uma thread por requisição (`ThreadingHTTPServer`).
 - **Som e mídia:** uma thread permanente para cada. As APIs COM e WinRT exigem inicialização por thread, por isso os imports ficam dentro das funções.
 - **Tela:** duas threads por sessão (entrada e saída) e três para comprimir JPEG.
-- **Monitor:** mede a cada 1,5 s e guarda 60 leituras. A API devolve a última, sem medir de novo. A GPU vem da NVML (NVIDIA, nos dois sistemas) ou de `/sys/class/drm` (AMD, no Linux). Com mais de uma placa, vale a que tem mais memória.
+- **Monitor:** mede a cada 1,5 s e guarda 60 leituras. A API devolve a última, sem medir de novo. A GPU vem da NVML (NVIDIA, nos dois sistemas), dos contadores de desempenho com o DXGI (AMD e Intel, no Windows) ou de `/sys/class/drm` (AMD, no Linux). Com mais de uma placa, vale a que tem mais memória.
 
 ## Temas
 

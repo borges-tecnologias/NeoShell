@@ -76,7 +76,7 @@ Com o PC bloqueado, a tela não aparece no celular em nenhum dos dois sistemas. 
 
 ### Windows
 
-Instale o [Python 3.12 de 64 bits](https://www.python.org/downloads/) e dê dois cliques em `compilar-windows.bat`. O resultado sai em `dist\NeoShell.exe`.
+Instale o [Python 3.12 de 64 bits](https://www.python.org/downloads/) e dê dois cliques em `compilar-windows.bat`. O resultado sai em `dist\NeoShell.exe`. O teste da GPU fica em `.venv\Scripts\python teste_windows.py`.
 
 ### Ubuntu
 
@@ -109,7 +109,7 @@ O app funciona no Android 8 ou mais novo. Se o NeoShell original, ou um APK comp
 | "Atualize o NeoShell no PC" | O app é mais novo que o programa. Abra o `dist\NeoShell.exe` atual ou instale o `.deb` atual. |
 | No Ubuntu, a tela aparece como desativada | O controle da tela só funciona no GNOME. Em outras áreas de trabalho, o resto do programa continua funcionando. |
 | No Ubuntu, fechar a janela encerra o programa | A extensão de ícones da bandeja (AppIndicators) está desligada. Ligue em **Extensões**. |
-| A GPU não aparece | A placa NVIDIA precisa do driver oficial, versão 510 ou mais nova. No Ubuntu, placas AMD também funcionam; Intel, não. |
+| A GPU não aparece | No Windows, atualize o driver de vídeo. No Ubuntu, a NVIDIA precisa do driver oficial, versão 510 ou mais nova; AMD também funciona, Intel não. |
 | A temperatura não aparece | No Windows, ela depende do LibreHardwareMonitor ou do OpenHardwareMonitor aberto no PC. |
 
 ## Segurança
