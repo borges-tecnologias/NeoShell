@@ -32,7 +32,7 @@ let panelAppsLoading = false;
 let panelAppsError = false;
 let panelDragState = null;
 
-const CURRENT_VERSION = '2.11.2';
+const CURRENT_VERSION = '2.11.3';
 const GITHUB_REPO = 'borges-tecnologias/NeoShell';
 const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}`;
 const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases/latest`;

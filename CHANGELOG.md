@@ -1,5 +1,9 @@
 # Histórico de mudanças
 
+## 2.11.3 (25/12/2026)
+
+- Versão de teste do botão **Atualizar** com o APK assinado pela chave própria. Não muda nenhuma função.
+
 ## 2.11.2 (25/12/2026)
 
 - O APK passa a ser a versão final, fora do modo de teste, e assinado com uma chave própria. Com isso, a depuração USB não dá mais acesso aos dados do app.

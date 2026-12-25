@@ -2,7 +2,7 @@
 
 Controle seu PC com Windows ou Ubuntu pelo celular, na rede Wi-Fi de casa ou do trabalho usando tailscale, ou com abertura de porta (não recomendamos) ou com VPN tradicional, sem nuvem e sem conta.
 
-Versão 2.11.2.
+Versão 2.11.3.
 
 > **Este projeto é um fork do [NeoShell](https://github.com/rud1x/NeoShell), criado por [rud1x](https://github.com/rud1x).** Ele parte da versão 2.4 do original e segue separado, sob a mesma licença GPL-3.0. Problemas e sugestões desta edição devem vir para [este repositório](https://github.com/borges-tecnologias/NeoShell), não para o original.
 

@@ -34,7 +34,7 @@ import psutil
 
 from neoshell_ws import Closed, WebSocket
 
-VERSION = '2.11.2'
+VERSION = '2.11.3'
 GITHUB_REPO = 'borges-tecnologias/NeoShell'
 GITHUB_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 GITHUB_RELEASES = f'https://github.com/{GITHUB_REPO}/releases/latest'
