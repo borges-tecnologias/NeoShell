@@ -8,6 +8,7 @@ import collections
 import ctypes
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -34,7 +35,7 @@ import psutil
 
 from neoshell_ws import Closed, WebSocket
 
-VERSION = '2.12.0'
+VERSION = '2.12.1'
 GITHUB_REPO = 'borges-tecnologias/NeoShell'
 GITHUB_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 GITHUB_RELEASES = f'https://github.com/{GITHUB_REPO}/releases/latest'
@@ -590,6 +591,23 @@ class _WindowsGpu:
         return cards or integrated          # a parte da RAM não pode ganhar da VRAM de uma placa de verdade
 
 
+def monitor_sensors(node):
+    """(caminho, nome, valor) das temperaturas no data.json do LibreHardwareMonitor. O valor vem como '41,5 °C'."""
+    found = []
+    if node.get('Type') == 'Temperature':
+        number = re.match(r'\d+', node.get('RawValue') or node.get('Value') or '')
+        found.append((node.get('SensorId', ''), node.get('Text', ''), number and float(number[0])))
+    for child in node.get('Children', ()):
+        found += monitor_sensors(child)
+    return found
+
+
+def cpu_temperature(sensors):
+    """A maior temperatura do processador, ou None. "Distance to TjMax" é folga, e "(Tctl)" vem somada de um ajuste."""
+    return max((int(value) for path, name, value in sensors
+                if 'cpu/' in path and value and 'Distance' not in name and '(Tctl)' not in name), default=None)
+
+
 class Monitor(threading.Thread):
     """Mede em segundo plano; a janela e a API só leem o último valor."""
     INTERVAL = 1.5
@@ -606,27 +624,44 @@ class Monitor(threading.Thread):
         self._gpu_retry_at = 0
 
     def _temperature(self):
-        """No Windows, só existe se o LibreHardwareMonitor ou o OpenHardwareMonitor estiver aberto."""
+        """No Windows, só existe com o LibreHardwareMonitor ou o OpenHardwareMonitor aberto."""
         if not IS_WINDOWS:
             return linux.temperature()
         if time.monotonic() < self._temp_retry_at:
             return None
-        try:
-            import pythoncom
-            pythoncom.CoInitialize()
-            import wmi
-        except Exception:
-            self._temp_retry_at = float('inf')
-            return None
-        for namespace in ('LibreHardwareMonitor', 'OpenHardwareMonitor'):
+        for read in (self._sensors_from_web, self._sensors_from_wmi):
             try:
-                for s in wmi.WMI(namespace='root\\' + namespace).Sensor(SensorType='Temperature'):
-                    if 'CPU' in s.Name:
-                        return int(s.Value)
-            except Exception:
+                temp = cpu_temperature(read())
+            except Exception:                   # programa fechado, servidor desligado, outra coisa na porta...
                 continue
+            if temp:
+                return temp
         self._temp_retry_at = time.monotonic() + 60
         return None
+
+    @staticmethod
+    def _sensors_from_web():
+        """LibreHardwareMonitor 0.9.5 ou mais novo, que não tem mais o WMI: Options > Remote Web Server > Run."""
+        connection = http.client.HTTPConnection('127.0.0.1', 8085, timeout=1)
+        try:
+            connection.request('GET', '/data.json')
+            return monitor_sensors(json.loads(connection.getresponse().read(8 << 20)))
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _sensors_from_wmi():
+        import pythoncom
+        pythoncom.CoInitialize()
+        import wmi
+        found = []
+        for namespace in ('LibreHardwareMonitor', 'OpenHardwareMonitor'):
+            try:
+                found += [(s.Identifier, s.Name, s.Value)
+                          for s in wmi.WMI(namespace='root\\' + namespace).Sensor(SensorType='Temperature')]
+            except Exception:
+                continue
+        return found
 
     def _gpu(self):
         """(uso em %, VRAM usada, VRAM total, temperatura) da placa com mais memória, ou quatro None."""

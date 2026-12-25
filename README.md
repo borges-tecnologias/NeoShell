@@ -2,7 +2,7 @@
 
 Controle seu PC com Windows ou Ubuntu pelo celular, na rede Wi-Fi de casa ou do trabalho usando tailscale, ou com abertura de porta (não recomendamos) ou com VPN tradicional, sem nuvem e sem conta.
 
-Versão 2.12.0.
+Versão 2.12.1.
 
 > **Este projeto é um fork do [NeoShell](https://github.com/rud1x/NeoShell), criado por [rud1x](https://github.com/rud1x).** Ele parte da versão 2.4 do original e segue separado, sob a mesma licença GPL-3.0. Problemas e sugestões desta edição devem vir para [este repositório](https://github.com/borges-tecnologias/NeoShell), não para o original.
 
@@ -27,6 +27,8 @@ Versão 2.12.0.
 As configurações ficam em `.neoshell\config.json` e os atalhos em `NeoShellApps`, ambos ao lado do `.exe`. Coloque o `.exe` em uma pasta sua antes de usar, não em Arquivos de Programas.
 
 Fechar a janela deixa o NeoShell na bandeja, ao lado do relógio. Para encerrar, use **Sair** no menu do ícone.
+
+Para remover: em **Configurações**, desmarque a opção de abrir com o Windows, se estiver marcada. Feche o NeoShell com **Sair** e apague o `.exe` e as pastas `.neoshell` e `NeoShellApps`. Se você liberou o firewall, apague a regra **NeoShell (8000)** em **Firewall do Windows > Regras de Entrada**.
 
 ## Começar no Ubuntu
 
@@ -131,11 +133,28 @@ O app funciona no Android 8 ou mais novo. Se o NeoShell original, ou um APK comp
 | No Ubuntu, a tela aparece como desativada | O controle da tela só funciona no GNOME. Em outras áreas de trabalho, o resto do programa continua funcionando. |
 | No Ubuntu, fechar a janela encerra o programa | A extensão de ícones da bandeja (AppIndicators) está desligada. Ligue em **Extensões**. |
 | A GPU não aparece | No Windows, atualize o driver de vídeo. No Ubuntu, a NVIDIA precisa do driver oficial, versão 510 ou mais nova; AMD também funciona, Intel não. |
-| A temperatura não aparece | **Temp-CPU:** no Windows, depende do LibreHardwareMonitor ou do OpenHardwareMonitor aberto no PC. **Temp-GPU:** aparece com placas NVIDIA e, no Ubuntu, também com AMD. |
+| A temperatura não aparece | **Temp-CPU:** o Windows não informa essa temperatura. Abra o LibreHardwareMonitor como administrador e marque **Options > Remote Web Server > Run**; em até 1 minuto ela aparece. Não libere esse programa no firewall: o NeoShell o lê dentro do próprio PC. **Temp-GPU:** aparece com placas NVIDIA e, no Ubuntu, também com AMD. |
 
 ## Segurança
 
 Quem tem a chave de acesso pode ver a tela e executar **qualquer comando** no PC. A conexão usa HTTP sem criptografia, inclusive a imagem da tela, o som e o que você digita: use só em redes de confiança e nunca abra a porta do NeoShell para a internet no roteador.
+
+## Privacidade
+
+O NeoShell não coleta dados e não tem anúncios. Ele só se conecta a:
+
+- **Aparelhos com a sua chave de acesso**, na rede local: comandos, imagem da tela, som e dados do PC vão direto de um para o outro.
+- **GitHub**, ao abrir e ao verificar atualizações, para saber qual é a última versão. O GitHub recebe o seu endereço IP, como em qualquer site ([privacidade do GitHub](https://docs.github.com/pt/site-policy/privacy-policies/github-general-privacy-statement)).
+
+Sites e buscas abrem no seu navegador, e só quando você pede.
+
+## Code signing policy (política de assinatura)
+
+O `.exe` ainda não é assinado. A assinatura será pedida ao programa gratuito da SignPath para projetos de código aberto. Se for aprovada, valerá: *Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)*.
+
+- Só é assinado o `.exe` compilado pelo [GitHub Actions](.github/workflows/windows.yml) a partir do código deste repositório.
+- Autores, revisores e aprovadores: [borges-tecnologias](https://github.com/borges-tecnologias). Mudanças enviadas por outras pessoas são revisadas antes de entrar, e cada versão é aprovada à mão antes de ser assinada.
+- Privacidade: veja a seção acima.
 
 ## Atualizações
 

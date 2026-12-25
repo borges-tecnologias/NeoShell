@@ -1,0 +1,41 @@
+# Testa e compila o .exe em um Windows real. A assinatura da SignPath usa o arquivo gerado aqui.
+name: Windows
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt
+      - run: python teste_windows.py
+      - run: python -m PyInstaller --noconfirm --clean NeoShell.spec
+      - name: Abrir o .exe e esperar a resposta
+        run: |
+          version=$(python -c "import neoshell_core; print(neoshell_core.VERSION)")
+          [[ "$GITHUB_REF" != refs/tags/* || "$GITHUB_REF_NAME" == "v$version" ]] || { echo "A tag não é v$version"; exit 1; }
+          mkdir pacote teste
+          cp dist/NeoShell.exe "pacote/NeoShell-Windows-$version.exe"
+          cp dist/NeoShell.exe teste/
+          (cd teste && ./NeoShell.exe) &
+          curl --silent --fail --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/ | grep -q "$version"
+          taskkill //F //IM NeoShell.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NeoShell-Windows
+          path: pacote/*.exe
+          if-no-files-found: error

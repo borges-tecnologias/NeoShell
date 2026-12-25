@@ -28,6 +28,7 @@ NeoShell controla um PC com Windows ou Ubuntu pelo celular na rede local. Esta �
 - `screen.js` usa uma parte interna do noVNC (`RFB.messages.pointerEvent` e `_sock`). Se trocar a versão em `gerar-novnc.mjs`, teste mouse, teclado e zoom.
 - `neoshell_screen.py` não usa numpy de propósito: o Pillow faz o mesmo mais rápido e o `.exe` fica menor.
 - `Capture(rect, size)` devolve a imagem já reduzida, e o mesmo objeto enquanto nada muda: `write_loop` usa isso para não gastar processador com a tela parada. No Windows, `GdiCapture` é a reserva obrigatória.
+- No Windows, o `ddagrab` só termina de abrir quando algo muda na tela, e o ponteiro não conta. Mantenha a abertura em outra thread (`Capture._open_later`), com a GDI mostrando a tela: na mesma thread, a imagem congela com o PC parado.
 - **Nunca espere o decodificador do celular sem limite de tempo.** No Galaxy S25, `isConfigSupported` dizia que sim e `flush()` nunca respondia, e a tela não abria. Só vale o primeiro quadro desenhado, em até 2 s. `gerar-novnc.mjs` tira essa consulta do noVNC: `novnc.js` não pode conter `isConfigSupported`.
 - Formato novo entra em `ENCODERS` e `FORMATS` (`neoshell_video.py`) e em `VIDEO_NAMES` (`video.js`), na mesma ordem de tentativa. O Chrome do PC não decodifica H.265: teste em um celular real.
 - O vídeo antigo ainda está fechando quando o próximo formato abre: em `drop_video`, encerre sempre o vídeo recebido, nunca "o atual".
@@ -62,7 +63,7 @@ A pessoa quer a mesma informação em todos. Não mude nome, formato ou campo em
 - Com mais de uma placa, vale a que tem mais VRAM.
 - A coleta fica só em `Monitor._gpu` (`neoshell_core.py`). A janela e o app só mostram o valor: não crie outra tela nem outra rota.
 
-De onde vem cada leitura. Toda fonte devolve a mesma lista de `(uso em %, VRAM usada em bytes, VRAM total em bytes, temperatura em °C ou None)`. A temperatura vem da NVML e, em AMD no Ubuntu, do `hwmon`; os contadores do Windows não a informam:
+De onde vem cada leitura. Toda fonte devolve a mesma lista de `(uso em %, VRAM usada em bytes, VRAM total em bytes, temperatura em °C ou None)`. A temperatura vem da NVML e, em AMD no Ubuntu, do `hwmon`; os contadores do Windows não a informam. A do processador, no Windows, vem do LibreHardwareMonitor: pelo servidor web local (porta 8085) a partir da 0.9.5, que removeu o WMI, ou pelo WMI nas antigas:
 
 | Placa | Windows | Ubuntu |
 |---|---|---|
@@ -100,6 +101,7 @@ O botão **Atualizar** usa `install_update` (`neoshell_core.py`) no PC e `Atuali
 - `--updated PID` faz a versão nova esperar a anterior fechar. Não mude esse argumento: quem o passa é a versão antiga.
 - O APK publicado sai só de `apk/compilar-apk.sh`, assinado com a pasta `~/.neoshell-assinatura` do PC de quem mantém o projeto. Nunca envie essa pasta ao GitHub nem mostre a senha. Com outra chave, o Android recusa a atualização.
 - Até a 2.11.1, o app usava a chave de teste. Mantenha `--lineage` e `--rotation-min-sdk-version 28`: sem eles, essas versões não atualizam. O Android 8 continua na chave antiga.
+- `.github/workflows/windows.yml` testa e compila o `.exe` em um Windows real, a cada tag `v*` ou à mão. A assinatura da SignPath, ainda não pedida, só vale para o arquivo gerado ali. Assine antes de publicar a Release: a assinatura muda o SHA-256.
 - `apk/compilar-apk.bat` gera um APK de teste, que não atualiza o app publicado. Não o coloque em uma Release.
 
 O projeto é um fork: mantenha o crédito a rud1x no README e na tela Sobre.

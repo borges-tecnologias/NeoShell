@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2.12.1 (25/12/2026)
+
+- Correção no Windows: com a tela do PC parada, a imagem no celular ficava congelada, e o mouse parecia travado até algo se mexer na tela, como um vídeo. A captura rápida agora abre em segundo plano, e a imagem aparece logo.
+- **Temp-CPU** no Windows: funciona também com o LibreHardwareMonitor 0.9.5 ou mais novo, que mudou a forma de informar os sensores, e com processadores AMD Ryzen. Os passos estão no README, em "Problemas comuns".
+- O GitHub Actions testa e compila o `.exe` em um Windows real, preparação para a assinatura digital. O README explica a privacidade, a política de assinatura e como remover o programa no Windows.
+
 ## 2.12.0 (25/12/2026)
 
 - O medidor mostra **Temp-CPU** e **Temp-GPU**, no PC e no celular. Só aparece a temperatura que o computador informa. Antes, "Temp." não dizia de quem era.

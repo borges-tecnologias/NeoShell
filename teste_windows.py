@@ -3,6 +3,7 @@
 No Windows, também mostra o que o NeoShell lê neste PC, para comparar com o Gerenciador de Tarefas.
 """
 import os
+import threading
 import time
 import unittest
 
@@ -35,6 +36,53 @@ class Gpu(unittest.TestCase):
             self.read({AMD: (16 * GB, 0)}, [(INTEL, 0, GB)])
 
 
+class Temperatura(unittest.TestCase):
+    def test_le_o_processador_e_ignora_o_resto(self):
+        def sensor(path, name, value, kind='Temperature'):
+            return {'Text': name, 'SensorId': path, 'Type': kind, 'RawValue': value, 'Children': []}
+        tree = {'Text': 'Sensor', 'Children': [{'Text': 'PC', 'Children': [
+            sensor('/intelcpu/0/temperature/0', 'CPU Core #1', '41,5 °C'),
+            sensor('/intelcpu/0/temperature/1', 'CPU Core #1 Distance to TjMax', '58,5 °C'),
+            sensor('/intelcpu/0/load/0', 'CPU Total', '90,0 %', 'Load'),
+            sensor('/gpu-nvidia/0/temperature/0', 'GPU Core', '70,0 °C')]}]}
+        self.assertEqual(core.cpu_temperature(core.monitor_sensors(tree)), 41)
+
+    def test_ryzen_nao_tem_cpu_no_nome(self):
+        self.assertEqual(core.cpu_temperature([('/amdcpu/0/temperature/0', 'Core (Tctl)', 75.0),
+                                               ('/amdcpu/0/temperature/1', 'Core (Tdie)', 55.0)]), 55)
+
+    def test_sem_leitura(self):
+        self.assertIsNone(core.cpu_temperature(core.monitor_sensors({'Children': [
+            {'Text': 'CPU Package', 'SensorId': '/intelcpu/0/temperature/0', 'Type': 'Temperature', 'RawValue': '-'}]})))
+
+
+@unittest.skipUnless(core.IS_WINDOWS, 'só no Windows')
+class Captura(unittest.TestCase):
+    def test_tela_parada_nao_segura_a_imagem(self):
+        """O ddagrab só abre quando a tela muda. Até lá, vale a GDI."""
+        import neoshell_screen as sc
+        moved = threading.Event()
+
+        class Stuck(sc.Capture):
+            def _open(self):
+                moved.wait(5)
+                raise OSError('fim do teste')
+        capture = Stuck(sc.monitors()[0], (640, 360))
+        try:
+            start = time.monotonic()
+            self.assertTrue(all(capture.grab() for _ in range(4)))
+            self.assertLess(time.monotonic() - start, 3)
+            self.assertTrue(capture.opening)
+            moved.set()
+            time.sleep(.3)
+            self.assertTrue(capture.grab())
+            self.assertFalse(capture.opening)
+            self.assertEqual(capture.error, 'fim do teste')
+        finally:
+            moved.set()
+            capture.close()
+
+
 def show():
     def text(cards):
         return '; '.join(f'{u}%, {used / GB:.1f} GB / {total / GB:.1f} GB'
@@ -64,6 +112,12 @@ def screen():
         for name, capture in (('GDI', sc.GdiCapture(rect)), ('Desktop Duplication', sc.Capture(rect, size))):
             try:
                 capture.grab()
+                limit = time.monotonic() + 5        # a captura nova abre em segundo plano
+                while getattr(capture, 'opening', False) and time.monotonic() < limit:
+                    time.sleep(.05)
+                    capture.grab()
+                if getattr(capture, 'opening', False):
+                    capture.error = 'não abriu em 5 s'
                 frames, cpu, start = 0, time.process_time(), time.perf_counter()
                 while time.perf_counter() - start < 3:
                     frame = capture.grab()

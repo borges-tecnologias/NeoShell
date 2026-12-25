@@ -102,6 +102,9 @@ def _win():
                 (user32, 'SendInput', wintypes.UINT, [wintypes.UINT, ctypes.POINTER(_INPUT), I]),
                 (user32, 'VkKeyScanW', ctypes.c_short, [wintypes.WCHAR]),
                 (user32, 'MapVirtualKeyW', wintypes.UINT, [wintypes.UINT, wintypes.UINT]),
+                (user32, 'CreateWindowExW', H, [D, wintypes.LPCWSTR, wintypes.LPCWSTR, D, I, I, I, I, H, H, H,
+                                                ctypes.c_void_p]),
+                (user32, 'DestroyWindow', wintypes.BOOL, [H]),
                 (user32, 'OpenInputDesktop', H, [D, wintypes.BOOL, D]),
                 (user32, 'SwitchDesktop', wintypes.BOOL, [H]), (user32, 'CloseDesktop', wintypes.BOOL, [H]),
                 (gdi32, 'CreateCompatibleDC', H, [H]), (gdi32, 'DeleteDC', wintypes.BOOL, [H]),
@@ -207,6 +210,8 @@ class Capture(GdiCapture):
 
     Devolve a imagem já no tamanho pedido, e o mesmo objeto enquanto nada muda. Se falhar, vale a GDI, e
     a cada RETRY segundos tenta de novo: o acesso se perde no UAC, no bloqueio e na troca de resolução.
+    O ddagrab só termina de abrir quando algo muda na tela, e o ponteiro não conta. Por isso abre em outra
+    thread, com a GDI mostrando a tela enquanto isso.
     """
     RETRY = 2
 
@@ -214,6 +219,7 @@ class Capture(GdiCapture):
         super().__init__(rect)
         self.size = size
         self.graph = self.pixels = self.image = None
+        self.opening = False
         self.retry_at = 0
         self.error = ''         # por que a GDI está em uso; teste_windows.py mostra
 
@@ -241,19 +247,34 @@ class Capture(GdiCapture):
         graph.link_nodes(graph.add('ddagrab', f'output_idx={output}:framerate={MAX_FPS}'), graph.add('hwdownload'),
                          graph.add('format', 'bgra'), graph.add('scale', f'{self.size[0]}:{self.size[1]}:flags=bilinear'),
                          graph.add('format', 'bgr0'), graph.add('buffersink')).configure()
-        self.graph = graph
+        return graph
+
+    def _open_later(self):
+        try:
+            self.graph = self._open()
+            self.error = ''
+        except Exception as e:              # biblioteca ausente, placa sem suporte, saída girada...
+            self.error = str(e) or type(e).__name__
+            self.retry_at = time.monotonic() + self.RETRY
+        self.opening = False
+
+    def _blink(self):
+        """Põe e tira um pixel no canto do monitor: é a mudança que o ddagrab espera para abrir."""
+        NOACTIVATE_TOOL_TOPMOST, POPUP_VISIBLE = 0x08000088, 0x90000000
+        pixel = self.user32.CreateWindowExW(NOACTIVATE_TOOL_TOPMOST, 'Static', None, POPUP_VISIBLE,
+                                            *self.rect[:2], 1, 1, None, None, None, None)
+        time.sleep(.03)                     # dois quadros a 60 Hz, para o Windows chegar a desenhá-lo
+        self.user32.DestroyWindow(pixel)
 
     def grab(self):
         if not self.desktop_available():
             self.graph = None
             return None
-        if not self.graph and time.monotonic() >= self.retry_at:
-            try:
-                self._open()
-                self.error = ''
-            except Exception as e:          # biblioteca ausente, placa sem suporte, saída girada...
-                self.error = str(e) or type(e).__name__
-                self.retry_at = time.monotonic() + self.RETRY
+        if self.opening:
+            self._blink()
+        elif not self.graph and time.monotonic() >= self.retry_at:
+            self.opening = True
+            threading.Thread(target=self._open_later, daemon=True).start()
         if self.graph:
             try:
                 plane = self.graph.vpull().planes[0]
