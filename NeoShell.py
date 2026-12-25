@@ -587,11 +587,16 @@ class Window(QWidget):
                 chart.update()
             self.disk_bar.value = m['disk']
             self.disk_bar.update()
-            self.captions['cpu'].setText(f'{m["temp"]} °C' if m['temp'] else 'último minuto e meio')
+            temps = {'cpu': m['temp'], 'gpu': m['gpu_temp']}
+
+            def caption(key, text):         # com alguma temperatura, os três ganham a linha, e os gráficos ficam alinhados
+                line = f'Temp-{key.upper()}: {temps[key]} °C' if temps.get(key) else ''
+                self.captions[key].setText(f'{text}\n{line}' if any(temps.values()) else text)
+            caption('cpu', 'último minuto e meio')
             if m['gpu'] is not None:
-                self.captions['gpu'].setText('VRAM ' + usage(m['vram_used'], m['vram_total']))
+                caption('gpu', 'VRAM ' + usage(m['vram_used'], m['vram_total']))
             if d:
-                self.captions['ram'].setText(usage(m['ram_used'], m['ram_total']))
+                caption('ram', usage(m['ram_used'], m['ram_total']))
                 self.disk_title.setText(f'Disco {d["drive"]}')
                 self.captions['disk'].setText(f'{gigabytes(d["disk_free"])} livres de {gigabytes(d["disk_total"])}')
             client = core.last_client

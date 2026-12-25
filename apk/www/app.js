@@ -32,7 +32,7 @@ let panelAppsLoading = false;
 let panelAppsError = false;
 let panelDragState = null;
 
-const CURRENT_VERSION = '2.11.3';
+const CURRENT_VERSION = '2.12.0';
 const GITHUB_REPO = 'borges-tecnologias/NeoShell';
 const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}`;
 const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases/latest`;
@@ -2059,15 +2059,20 @@ async function checkMonitor() {
             showUsage('ramUsage', 'RAM', data.ram_used, data.ram_total);
             showUsage('vramUsage', 'VRAM', data.vram_used, data.vram_total);
             pushMonitorSample(data.cpu, data.ram);
-            const tempRow = document.getElementById('tempRow');
-            if (data.temp) {
-                tempRow.style.display = 'flex';
-                document.getElementById('tempValue').textContent = data.temp + '°C';
-                const tempBar = tempRow.querySelector('.stat-fill.temp');
-                if (tempBar) tempBar.style.width = Math.min(data.temp, 100) + '%';
-            } else tempRow.style.display = 'none';
+            showTemp('cpuTemp', data.temp);
+            showTemp('gpuTemp', data.gpu_temp);
+            document.getElementById('tempRow').hidden = !data.temp && !data.gpu_temp;
         }
     } catch {}
+}
+
+// Só aparece a temperatura que o PC informa. Versões anteriores à 2.12.0 não mandam a da GPU.
+function showTemp(id, value) {
+    const item = document.getElementById(id);
+    item.hidden = !value;
+    if (!value) return;
+    item.querySelector('.stat-value').textContent = `${value} °C`;
+    item.querySelector('.stat-fill').style.width = Math.min(value, 100) + '%';
 }
 
 // Versões do NeoShell anteriores à 2.8.0 não informam esses valores: a linha some.

@@ -34,7 +34,7 @@ import psutil
 
 from neoshell_ws import Closed, WebSocket
 
-VERSION = '2.11.3'
+VERSION = '2.12.0'
 GITHUB_REPO = 'borges-tecnologias/NeoShell'
 GITHUB_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 GITHUB_RELEASES = f'https://github.com/{GITHUB_REPO}/releases/latest'
@@ -448,7 +448,7 @@ class _Nvidia:
             raise OSError(f'{name}: erro {code}')
 
     def read(self):
-        """Lista de (uso em %, VRAM usada, VRAM total), em bytes."""
+        """Lista de (uso em %, VRAM usada, VRAM total, temperatura em °C ou None), com a VRAM em bytes."""
         count, found = ctypes.c_uint(), []
         self._call('nvmlDeviceGetCount_v2', ctypes.byref(count))
         for i in range(count.value):
@@ -457,7 +457,9 @@ class _Nvidia:
             self._call('nvmlDeviceGetHandleByIndex_v2', i, ctypes.byref(device))
             self._call('nvmlDeviceGetUtilizationRates', device, usage)
             self._call('nvmlDeviceGetMemoryInfo_v2', device, ctypes.byref(memory))
-            found.append((usage[0], memory.used, memory.total))
+            temp = ctypes.c_uint()              # nem toda placa informa; sem ela, o resto continua valendo
+            failed = self.lib.nvmlDeviceGetTemperature(device, 0, ctypes.byref(temp))
+            found.append((usage[0], memory.used, memory.total, None if failed else temp.value))
         return found
 
 
@@ -561,7 +563,7 @@ class _WindowsGpu:
         return [(items[i].name.lower(), items[i].value) for i in range(count.value) if items[i].status in (0, 1)]
 
     def read(self):
-        """Lista de (uso em %, VRAM usada, VRAM total), em bytes."""
+        """Lista de (uso em %, VRAM usada, VRAM total, temperatura em °C ou None), com a VRAM em bytes."""
         self._call('PdhCollectQueryData', self.query)
         return self.combine(self.adapters, *map(self._values, (self.ENGINES, self.DEDICATED, self.SHARED)))
 
@@ -580,9 +582,9 @@ class _WindowsGpu:
                 continue                    # placa sem contador, ou o LUID mudou porque o driver reiniciou
             usage = round(min(100, max((v for name, v in load.items() if luid in name), default=0)))
             if own >= 1 << 30:
-                cards.append((usage, total(dedicated, luid), own))
+                cards.append((usage, total(dedicated, luid), own, None))      # o Windows não informa a temperatura
             else:                           # vídeo integrado: usa a memória RAM, como "Memória da GPU" no Gerenciador
-                integrated.append((usage, total(dedicated, luid) + total(shared, luid), own + borrowed))
+                integrated.append((usage, total(dedicated, luid) + total(shared, luid), own + borrowed, None))
         if not cards and not integrated:
             raise OSError('nenhuma placa com contador')
         return cards or integrated          # a parte da RAM não pode ganhar da VRAM de uma placa de verdade
@@ -596,7 +598,7 @@ class Monitor(threading.Thread):
         super().__init__(daemon=True, name='monitor')
         self.history = {k: collections.deque(maxlen=60) for k in ('cpu', 'ram', 'gpu')}
         self.last = {'success': True, 'cpu': 0, 'ram': 0, 'disk': 0, 'temp': None, 'ram_used': 0, 'ram_total': 0,
-                     'gpu': None, 'vram_used': None, 'vram_total': None}
+                     'gpu': None, 'vram_used': None, 'vram_total': None, 'gpu_temp': None}
         self.details = {}
         self._temp_retry_at = 0
         self._nvidia = None         # False: este PC não tem a NVML
@@ -627,7 +629,7 @@ class Monitor(threading.Thread):
         return None
 
     def _gpu(self):
-        """(uso em %, VRAM usada, VRAM total) da placa com mais memória, ou três None."""
+        """(uso em %, VRAM usada, VRAM total, temperatura) da placa com mais memória, ou quatro None."""
         found = []
         if self._nvidia is None:
             try:
@@ -643,7 +645,7 @@ class Monitor(threading.Thread):
                 self._nvidia = False
         if not found:
             found = self._gpu_from_windows() if IS_WINDOWS else linux.amd_gpus()
-        return max(found, key=lambda g: g[2], default=(None, None, None))
+        return max(found, key=lambda g: g[2], default=(None,) * 4)
 
     def _gpu_from_windows(self):
         """Placas sem NVML. Se a leitura falhar, conecta de novo; se nem conectar, só tenta depois de 60 s."""
@@ -671,11 +673,11 @@ class Monitor(threading.Thread):
             try:
                 mem, disk = psutil.virtual_memory(), psutil.disk_usage(drive)
                 cpu = psutil.cpu_percent()
-                gpu, vram_used, vram_total = self._gpu()
+                gpu, vram_used, vram_total, gpu_temp = self._gpu()
                 self.last = {'success': True, 'cpu': round(cpu, 1), 'ram': round(mem.percent, 1),
                              'disk': round(disk.percent, 1), 'temp': self._temperature(),
                              'ram_used': mem.total - mem.available, 'ram_total': mem.total,
-                             'gpu': gpu, 'vram_used': vram_used, 'vram_total': vram_total}
+                             'gpu': gpu, 'vram_used': vram_used, 'vram_total': vram_total, 'gpu_temp': gpu_temp}
                 self.details = {'disk_free': disk.free, 'disk_total': disk.total, 'drive': drive[:2]}
                 self.history['cpu'].append(cpu)
                 self.history['ram'].append(mem.percent)

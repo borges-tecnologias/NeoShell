@@ -21,14 +21,14 @@ class Gpu(unittest.TestCase):
         return core._WindowsGpu.combine(adapters, engines, dedicated, shared)
 
     def test_soma_processos_e_usa_o_motor_mais_ocupado(self):
-        self.assertEqual(self.read({AMD: (16 * GB, 8 * GB)}, [(AMD, GB, 5)]), [(35, GB, 16 * GB)])
+        self.assertEqual(self.read({AMD: (16 * GB, 8 * GB)}, [(AMD, GB, 5)]), [(35, GB, 16 * GB, None)])
 
     def test_placa_dedicada_ganha_do_video_integrado(self):
         adapters = {INTEL: (GB // 8, 16 * GB), AMD: (4 * GB, 16 * GB)}
-        self.assertEqual(self.read(adapters, [(AMD, GB, 0), (INTEL, 0, GB)]), [(35, GB, 4 * GB)])
+        self.assertEqual(self.read(adapters, [(AMD, GB, 0), (INTEL, 0, GB)]), [(35, GB, 4 * GB, None)])
 
     def test_video_integrado_usa_a_memoria_compartilhada(self):
-        self.assertEqual(self.read({INTEL: (0, 8 * GB)}, [(INTEL, 0, GB)]), [(4, GB, 8 * GB)])
+        self.assertEqual(self.read({INTEL: (0, 8 * GB)}, [(INTEL, 0, GB)]), [(4, GB, 8 * GB, None)])
 
     def test_luid_que_mudou_pede_nova_conexao(self):
         with self.assertRaises(OSError):
@@ -37,7 +37,8 @@ class Gpu(unittest.TestCase):
 
 def show():
     def text(cards):
-        return '; '.join(f'{u}%, {used / GB:.1f} GB / {total / GB:.1f} GB' for u, used, total in cards)
+        return '; '.join(f'{u}%, {used / GB:.1f} GB / {total / GB:.1f} GB'
+                         + (f', {temp} °C' if temp else '') for u, used, total, temp in cards)
 
     def windows():
         gpu = core._WindowsGpu()

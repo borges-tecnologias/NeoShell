@@ -91,7 +91,7 @@
 <nav class="drawer" id="drawer">
   <div class="drawer-head">
     <div class="drawer-brand">NeoShell</div>
-    <div class="drawer-ver mono">v<span class="app-version">2.11.3</span></div>
+    <div class="drawer-ver mono">v<span class="app-version">2.12.0</span></div>
   </div>
   <div class="drawer-nav">
     <button class="drawer-item" onclick="toggleDrawer();openSettings()"><i class="ph-light ph-gear"></i> Configurações</button>
@@ -193,7 +193,10 @@
             <div class="stat" id="gpuStat" hidden><div class="stat-label">GPU</div><div class="stat-value mono" id="gpuValue">—%</div><div class="stat-bar"><div class="stat-fill" id="gpuBar" style="width:0%"></div></div></div>
             <div class="stat"><div class="stat-label">Disco</div><div class="stat-value mono" id="diskValue">—%</div><div class="stat-bar"><div class="stat-fill" id="diskBar" style="width:0%"></div></div></div>
             <div class="stat-usage" id="statUsage"><span id="ramUsage" hidden></span><span id="vramUsage" hidden></span></div>
-            <div class="stat" id="tempRow" style="display:none;"><div class="stat-label">Temp.</div><div class="stat-value mono" id="tempValue">—°C</div><div class="stat-bar"><div class="stat-fill temp"></div></div></div>
+            <div id="tempRow" hidden>
+              <div class="temp-item" id="cpuTemp" hidden><span class="stat-label">Temp-CPU:</span><span class="stat-value mono"></span><div class="stat-bar"><div class="stat-fill temp"></div></div></div>
+              <div class="temp-item" id="gpuTemp" hidden><span class="stat-label">Temp-GPU:</span><span class="stat-value mono"></span><div class="stat-bar"><div class="stat-fill temp"></div></div></div>
+            </div>
             <figure class="stat-chart" id="statChart" aria-hidden="true">
               <svg viewBox="0 0 39 100" preserveAspectRatio="none"><path class="area" id="cpuArea"/><path class="line ram" id="ramLine"/><path class="line cpu" id="cpuLine"/></svg>
               <figcaption><span class="cpu">CPU</span><span class="ram">Memória</span></figcaption>
@@ -389,7 +392,7 @@
     <div class="about-hero">
       <div class="about-mark"><img src="logo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><span class="about-fallback" style="display:none;">N</span></div>
       <div class="about-name">NeoShell</div>
-      <div class="about-ver mono">v<span class="app-version">2.11.3</span></div>
+      <div class="about-ver mono">v<span class="app-version">2.12.0</span></div>
     </div>
     <div class="group-label">GitHub</div>
     <div class="stat-grid">

@@ -49,7 +49,7 @@ Toda rota `/api/` exige `?key=CHAVE`. Sem a chave certa, responde 401.
 |---|---|---|
 | GET | `/api/ping` | `online`, `ip`, `name`, `system` (`windows` ou `linux`) |
 | GET | `/api/status` | `status`, `time` |
-| GET | `/api/monitor` | `cpu`, `ram`, `disk`, `gpu` (0 a 100), `temp` (°C) e `ram_used`, `ram_total`, `vram_used`, `vram_total` (bytes). `temp`, `gpu` e os dois `vram_` podem ser `null`. |
+| GET | `/api/monitor` | `cpu`, `ram`, `disk`, `gpu` (0 a 100), `temp` e `gpu_temp` (°C, do processador e da GPU) e `ram_used`, `ram_total`, `vram_used`, `vram_total` (bytes). `temp`, `gpu_temp`, `gpu` e os dois `vram_` podem ser `null`. |
 | GET | `/api/media/now` | `title`, `artist`, `album`, `is_playing` |
 | GET | `/api/volume/get` | `level`, `muted` |
 | GET | `/api/screen/info` | `enabled`, `monitors: [{width, height}]`, `video` (formatos que o PC oferece) |

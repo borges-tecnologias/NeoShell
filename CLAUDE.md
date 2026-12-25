@@ -51,9 +51,9 @@ A pessoa quer a mesma informação em todos. Não mude nome, formato ou campo em
 
 | Medidor | Mostra | Campo em `/api/monitor` |
 |---|---|---|
-| Processador | `4%` e a temperatura, se houver | `cpu`, `temp` |
+| Processador | `4%` e `Temp-CPU: 41 °C`, se houver | `cpu`, `temp` |
 | Memória RAM | `35%` e `16,4 GB / 46 GB` | `ram`, `ram_used`, `ram_total` |
-| GPU | `4%` e `VRAM 1 GB / 16 GB` | `gpu`, `vram_used`, `vram_total` |
+| GPU | `4%`, `VRAM 1 GB / 16 GB` e `Temp-GPU: 41 °C`, se houver | `gpu`, `vram_used`, `vram_total`, `gpu_temp` |
 | Disco | `60%` | `disk` |
 
 - Os campos `_used` e `_total` são bytes, e a interface divide por 1024³. O valor usado tem até uma casa decimal, com vírgula; o total é arredondado para inteiro.
@@ -62,7 +62,7 @@ A pessoa quer a mesma informação em todos. Não mude nome, formato ou campo em
 - Com mais de uma placa, vale a que tem mais VRAM.
 - A coleta fica só em `Monitor._gpu` (`neoshell_core.py`). A janela e o app só mostram o valor: não crie outra tela nem outra rota.
 
-De onde vem cada leitura. Toda fonte devolve a mesma lista de `(uso em %, VRAM usada em bytes, VRAM total em bytes)`:
+De onde vem cada leitura. Toda fonte devolve a mesma lista de `(uso em %, VRAM usada em bytes, VRAM total em bytes, temperatura em °C ou None)`. A temperatura vem da NVML e, em AMD no Ubuntu, do `hwmon`; os contadores do Windows não a informam:
 
 | Placa | Windows | Ubuntu |
 |---|---|---|

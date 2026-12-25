@@ -499,14 +499,19 @@ def temperature():
 
 
 def amd_gpus(root='/sys/class/drm'):
-    """Placas AMD: lista de (uso em %, VRAM usada, VRAM total). A Intel não informa esses dados sem administrador."""
+    """Placas AMD: lista de (uso em %, VRAM usada, VRAM total, temperatura em °C ou None). A Intel não informa esses dados sem administrador."""
     found = []
     for busy in Path(root).glob('card*/device/gpu_busy_percent'):
         try:
-            found.append((int(busy.read_text()), *(int((busy.parent / f'mem_info_vram_{n}').read_text())
-                                                   for n in ('used', 'total'))))
+            card = (int(busy.read_text()), *(int((busy.parent / f'mem_info_vram_{n}').read_text())
+                                             for n in ('used', 'total')))
         except (OSError, ValueError):       # placa desligada para economizar energia
             continue
+        try:
+            temp = int(next(busy.parent.glob('hwmon/hwmon*/temp1_input')).read_text()) // 1000
+        except (OSError, ValueError, StopIteration):
+            temp = None
+        found.append((*card, temp))
     return found
 
 

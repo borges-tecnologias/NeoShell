@@ -1,5 +1,10 @@
 # Histórico de mudanças
 
+## 2.12.0 (25/12/2026)
+
+- O medidor mostra **Temp-CPU** e **Temp-GPU**, no PC e no celular. Só aparece a temperatura que o computador informa. Antes, "Temp." não dizia de quem era.
+- A temperatura da GPU vem das placas NVIDIA, no Windows e no Ubuntu, e das AMD, no Ubuntu.
+
 ## 2.11.3 (25/12/2026)
 
 - Versão de teste do botão **Atualizar** com o APK assinado pela chave própria. Não muda nenhuma função.

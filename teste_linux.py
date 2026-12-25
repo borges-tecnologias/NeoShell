@@ -68,7 +68,11 @@ class Sistema(unittest.TestCase):
                 for name, v in zip(('gpu_busy_percent', 'mem_info_vram_used', 'mem_info_vram_total'), values):
                     if v is not None:
                         (device / name).write_text(f'{v}\n')
-            self.assertEqual(linux.amd_gpus(tmp), [(7, 1 << 30, 16 << 30)])
+            self.assertEqual(linux.amd_gpus(tmp), [(7, 1 << 30, 16 << 30, None)])
+            sensor = Path(tmp, 'card0', 'device', 'hwmon', 'hwmon3')
+            sensor.mkdir(parents=True)
+            (sensor / 'temp1_input').write_text('52000\n')
+            self.assertEqual(linux.amd_gpus(tmp), [(7, 1 << 30, 16 << 30, 52)])
 
     def test_atalho_abre_caminho_com_caracteres_especiais(self):
         with tempfile.TemporaryDirectory() as tmp:

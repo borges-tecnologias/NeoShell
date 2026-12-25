@@ -1,6 +1,6 @@
 {
   "name": "neoshell-apk",
-  "version": "2.11.3",
+  "version": "2.12.0",
   "description": "NeoShell para Android (pt-BR)",
   "main": "index.js",
   "scripts": {

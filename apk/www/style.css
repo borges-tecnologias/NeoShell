@@ -838,11 +838,12 @@ body {
 .stat-fill { box-shadow: 0 0 10px -2px currentColor; }
 .stat-fill.temp { box-shadow: 0 0 10px -2px rgba(221,146,80,.8); }
 #tempRow {
-  grid-column: 1 / -1; align-items: center; gap: 10px;
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 14px;
   margin-top: 1px; padding-top: 10px; border-top: 1px solid var(--line);
 }
-#tempRow .stat-label { flex: 0 0 auto; }
-#tempRow .stat-value { margin: 0; font-size: 17px; }
+#tempRow[hidden], .temp-item[hidden] { display: none; }
+.temp-item { flex: 1 0 0; min-width: max-content; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#tempRow .stat-value { margin: 0; font-size: 15px; }
 #tempRow .stat-bar { flex: 1; }
 .vol-slider { box-shadow: inset 0 1px 2px rgba(0,0,0,calc(.5 * var(--inner-k))); }
 .vol-slider::-webkit-slider-thumb {
