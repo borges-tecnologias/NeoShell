@@ -1,5 +1,9 @@
 # Histórico de mudanças
 
+## 2.11.1 (25/12/2026)
+
+- Versão de teste do botão **Atualizar**. Não muda nenhuma função.
+
 ## 2.11.0 (25/12/2026)
 
 - Botão **Atualizar** no Windows, no Ubuntu e no celular: baixa, confere e instala a versão nova sem passar pelo site. O PC reabre o NeoShell sozinho.
