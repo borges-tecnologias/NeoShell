@@ -17,6 +17,11 @@ jobs:
       PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@v7
+        with:                       # node_modules tem caminhos longos demais para o Windows, e o .exe não a usa
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/apk/node_modules/
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
