@@ -1,5 +1,41 @@
 # Histórico de mudanças
 
+## 2.10.1 (25/12/2026)
+
+- A verificação de atualizações consulta as versões deste repositório, `borges-tecnologias/NeoShell`, e compara com a versão instalada. Antes, consultava o projeto original.
+- Ao abrir, o programa do PC e o app verificam sozinhos e avisam se houver versão nova: uma faixa na página Início e um aviso no app, uma vez por versão. O botão **Verificar atualizações** continua.
+- O README informa que este projeto é um fork do NeoShell de rud1x e aponta os instaladores para a página de versões.
+
+## 2.10.0 (25/12/2026)
+
+- Controle da tela mais fluido, ainda em JPEG: o limite passou de 30 para 60 quadros por segundo, e a imagem é reduzida fora do Python.
+- Com a tela parada, o NeoShell quase não usa o processador no Ubuntu.
+- No Windows, a captura usa o Desktop Duplication, com a biblioteca PyAV (FFmpeg). Se ele falhar, vale a captura antiga (GDI), e o NeoShell tenta de novo a cada 2 s.
+- `teste_windows.py` compara as duas capturas.
+- **Vídeo H.265 e H.264 no controle da tela**, codificado pela placa de vídeo (NVENC, AMF, Quick Sync ou Media Foundation). Sem placa compatível, H.264 pelo processador. O JPEG aparece primeiro; o vídeo só assume depois de mostrar um quadro, e o JPEG volta sozinho se algo falhar.
+- Com a tela parada, a imagem nítida (JPEG 4:4:4) vai por cima do vídeo em cerca de meio segundo. Digitação e cursor piscando atualizam só o pedaço que mudou.
+- A taxa do vídeo se ajusta à rede: baixa quando os quadros demoram a chegar e sobe quando ela folga.
+- Nova opção **Vídeo da tela** em Configurações do app: Automático, H.265 ou H.264. O Automático tenta H.265, depois H.264 e, por último, JPEG. O app lembra o formato que falhou em cada PC e tem o botão **Testar de novo**.
+- Nova opção **Detalhes da conexão** no controle da tela: formato, codificador, quadros por segundo, Mbps e atraso.
+- Pelo navegador, em `http://IP`, a tela continua em JPEG: o navegador só libera o decodificador em página segura.
+- Nova rota `/api/screen/video`; `/api/screen/info` ganhou `video`, e `/api/screen/ws` aceita `id`. App ou PC antigo continua em JPEG.
+- Correção: no Ubuntu, a captura da tela podia parar no primeiro quadro.
+
+## 2.9.0 (25/12/2026)
+
+### Novidades
+
+- **Ouvir no celular o som do computador.** O botão fica no player e na barra do controle da tela. O PC fica mudo enquanto o celular toca, e o som volta com outro toque.
+- No app, a música continua com a tela do celular apagada. A notificação tem o botão **Devolver o som ao computador**, e uma ligação pausa o som.
+- Com o som no celular, o controle de volume do painel ajusta o volume no celular.
+- O PC volta ao estado de antes se o celular sumir por 5 s, se a saída de som mudar ou se o NeoShell fechar. Depois de uma queda, volta na próxima abertura.
+- A janela avisa quando o som está no celular, com o botão **Encerrar**. A opção pode ser desativada em **Configurações**.
+- Novas rotas `/api/audio/info` e `/api/audio/ws`. O `teste_windows.py` confere se o PC permite capturar o som enquanto está mudo.
+
+### Correções
+
+- O visualizador da tela não consulta mais o decodificador H.264 do celular ao abrir. O NeoShell não usa esse formato.
+
 ## 2.8.0 (24/12/2026)
 
 - Uso da GPU em porcentagem e da VRAM em GB, como `1 GB / 16 GB`, na janela do PC e no celular.

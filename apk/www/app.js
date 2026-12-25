@@ -32,9 +32,8 @@ let panelAppsLoading = false;
 let panelAppsError = false;
 let panelDragState = null;
 
-const CURRENT_VERSION = '2.8.0';
-const UPSTREAM_VERSION = '2.4';       // versão do projeto original em que esta edição se baseia
-const GITHUB_REPO = 'rud1x/NeoShell';
+const CURRENT_VERSION = '2.10.1';
+const GITHUB_REPO = 'borges-tecnologias/NeoShell';
 const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}`;
 const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases/latest`;
 
@@ -475,6 +474,10 @@ async function initApp() {
     setTimeout(() => checkUpdates(false), 3000);
     if (updateCheckTimer) clearInterval(updateCheckTimer);
     updateCheckTimer = setInterval(() => checkUpdates(false), 6 * 60 * 60 * 1000);
+    // O Android mantém o app vivo em segundo plano: voltar para ele também conta como abrir.
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && Date.now() - lastUpdateCheck > 60 * 60 * 1000) checkUpdates(false);
+    });
     const deepLink = location.hash.match(/^#device=(\d+)/);
     if (deepLink) {
         const idx = parseInt(deepLink[1]);
@@ -487,18 +490,27 @@ async function initApp() {
 // ATUALIZAÇÕES
 // ============================================================
 
+let lastUpdateCheck = 0;
+
+// showDialog: a pessoa pediu a verificação. Sem ele, é a automática, ao abrir o app e ao voltar para ele.
 async function checkUpdates(showDialog = false) {
+    lastUpdateCheck = Date.now();
     try {
-        const res = await fetch(`${GITHUB_API}/releases/latest`);
-        if (!res.ok) throw new Error('No releases');
-        const data = await res.json();
+        const res = await fetch(`${GITHUB_API}/releases/latest`, { signal: AbortSignal.timeout(8000) });
+        if (!res.ok && res.status !== 404) throw new Error('GitHub: ' + res.status);
+        const data = res.ok ? await res.json() : {};        // 404: nenhuma versão publicada ainda
         const latestVersion = (data.tag_name || '').replace(/^v/, '');
-        const hasUpdate = compareVersions(latestVersion, UPSTREAM_VERSION) > 0;
+        const hasUpdate = compareVersions(latestVersion, CURRENT_VERSION) > 0;
         if (hasUpdate) {
             document.getElementById('updateBtn').style.display = 'flex';
             document.getElementById('updateDesc').textContent =
-                `O projeto original publicou a ${data.tag_name}. Ela não inclui esta tradução nem o controle de tela.`;
-            if (showDialog) document.getElementById('updateDialog').classList.add('open');
+                `A versão ${latestVersion} está disponível. Você usa a ${CURRENT_VERSION}.`;
+            // Sozinho, o aviso abre uma vez por versão e nunca sobre a tela do PC; o botão no topo continua.
+            const seen = localStorage.getItem('neoshell_update_seen') === latestVersion;
+            if (showDialog || (!seen && !WEB_MODE && !scr.open)) {
+                localStorage.setItem('neoshell_update_seen', latestVersion);
+                showUpdateDialog();
+            }
         } else {
             document.getElementById('updateBtn').style.display = 'none';
             if (showDialog) showToast('Você já tem a versão mais recente', 'success');
@@ -510,8 +522,8 @@ async function checkUpdates(showDialog = false) {
 }
 
 function compareVersions(a, b) {
-    const pa = a.split('.').map(Number);
-    const pb = b.split('.').map(Number);
+    const pa = (a.match(/\d+/g) || []).slice(0, 3).map(Number);
+    const pb = (b.match(/\d+/g) || []).slice(0, 3).map(Number);
     for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
         const na = pa[i] || 0;
         const nb = pb[i] || 0;
@@ -1823,6 +1835,7 @@ function openDevicePage(index) {
     document.getElementById('dpName').textContent = d.name || 'PC';
     updateDevicePageStatus(d);
     resetMonitorChart();
+    renderSound();
     pushPage('devicePage');
     startDevicePolling();
 }
@@ -1922,6 +1935,7 @@ async function mediaCmd(action) {
 async function checkVolume() {
     if (currentDeviceIndex === null) return;
     if (volumeDragging) return;
+    if (soundOn()) return showVolume({ level: soundVolume(), muted: false });     // com o som no celular, o controle é daqui
     const d = getDevices()[currentDeviceIndex];
     if (!d) return;
     try {
@@ -1929,17 +1943,19 @@ async function checkVolume() {
             signal: AbortSignal.timeout(3000)
         });
         const data = await res.json();
-        if (data.success) {
-            document.getElementById('volumeSlider').value = data.level;
-            document.getElementById('volumePercent').textContent = data.level + '%';
-            updateVolumeSliderBackground(data.level);
-            const icon = document.getElementById('volumeIcon');
-            if (data.muted) { icon.className = 'ph-light ph-speaker-slash'; icon.style.color = 'var(--red)'; }
-            else if (data.level === 0) { icon.className = 'ph-light ph-speaker-x'; icon.style.color = 'var(--text-mute)'; }
-            else if (data.level < 50) { icon.className = 'ph-light ph-speaker-low'; icon.style.color = 'var(--amber)'; }
-            else { icon.className = 'ph-light ph-speaker-high'; icon.style.color = 'var(--amber)'; }
-        }
+        if (data.success && !soundOn() && !volumeDragging) showVolume(data);
     } catch {}
+}
+
+function showVolume({ level, muted }) {
+    document.getElementById('volumeSlider').value = level;
+    document.getElementById('volumePercent').textContent = level + '%';
+    updateVolumeSliderBackground(level);
+    const icon = document.getElementById('volumeIcon');
+    if (muted) { icon.className = 'ph-light ph-speaker-slash'; icon.style.color = 'var(--red)'; }
+    else if (level === 0) { icon.className = 'ph-light ph-speaker-x'; icon.style.color = 'var(--text-mute)'; }
+    else if (level < 50) { icon.className = 'ph-light ph-speaker-low'; icon.style.color = 'var(--amber)'; }
+    else { icon.className = 'ph-light ph-speaker-high'; icon.style.color = 'var(--amber)'; }
 }
 
 function updateVolumeSliderBackground(value) {
@@ -1952,10 +1968,12 @@ function onVolumeInput(value) {
     volumeDragging = true;
     document.getElementById('volumePercent').textContent = value + '%';
     updateVolumeSliderBackground(value);
+    if (soundOn()) setSoundVolume(value);
 }
 
 async function onVolumeChange(value) {
     if (currentDeviceIndex === null) return;
+    if (soundOn()) { volumeDragging = false; setSoundVolume(value); return; }
     const d = getDevices()[currentDeviceIndex];
     try {
         await fetch(`http://${d.ip}:${d.port}/api/volume/set?level=${value}&key=${encodeURIComponent(d.key)}`, { method: 'POST' });
@@ -2420,6 +2438,7 @@ function unpairDevice() {
     const devices = getDevices();
     const d = devices[currentDeviceIndex];
     showConfirmDialog('Remover o PC?', `Desvincular "${d.name}"?`, () => {
+        if (soundOn()) stopSound();
         devices.splice(currentDeviceIndex, 1);
         saveDevices(devices); closeDevicePage(); closeActions();
         renderDevices(); showToast('Excluído', 'success');
@@ -2565,6 +2584,7 @@ function openSettings() {
     updatePinBtn();
     const autolock = parseInt(localStorage.getItem('neoshell_autolock') || '0');
     document.getElementById('autolockSelect').value = autolock.toString();
+    renderVideoSettings();
 }
 
 function closeSettings() {

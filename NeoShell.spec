@@ -3,7 +3,7 @@ a = Analysis(
     ['NeoShell.py'],
     datas=[('static', 'static'), ('apk/www', 'web'), ('neoshell.ico', '.')],
     # Importados só dentro de funções, nas threads de som e mídia (ver neoshell_core.py).
-    hiddenimports=['neoshell_screen', 'winrt.windows.media.control', 'winrt.windows.media', 'winrt.windows.foundation',
+    hiddenimports=['neoshell_screen', 'neoshell_video', 'av.video.reformatter', 'neoshell_audio', 'av', 'winrt.windows.media.control', 'winrt.windows.media', 'winrt.windows.foundation',
                    'winrt.windows.foundation.collections', 'winrt.windows.storage.streams',
                    'pycaw.pycaw', 'comtypes.stream', 'wmi', 'win32com.client', 'pythoncom'],
     excludes=['tkinter', 'numpy', 'pythonwin', 'win32ui', 'PyQt6.QtQml', 'PyQt6.QtQuick'],

@@ -91,7 +91,7 @@
 <nav class="drawer" id="drawer">
   <div class="drawer-head">
     <div class="drawer-brand">NeoShell</div>
-    <div class="drawer-ver mono">v<span class="app-version">2.8.0</span></div>
+    <div class="drawer-ver mono">v<span class="app-version">2.10.1</span></div>
   </div>
   <div class="drawer-nav">
     <button class="drawer-item" onclick="toggleDrawer();openSettings()"><i class="ph-light ph-gear"></i> Configurações</button>
@@ -178,9 +178,10 @@
             <button class="media-btn play" onclick="mediaCmd('playpause')" id="mediaPlayBtn" aria-label="Tocar ou pausar"><i class="ph-light ph-play"></i></button>
             <button class="media-btn" onclick="mediaCmd('next')" aria-label="Próxima"><i class="ph-light ph-skip-forward"></i></button>
             <button class="media-btn" onclick="mediaCmd('stop')" aria-label="Parar"><i class="ph-light ph-stop"></i></button>
+            <button class="media-btn" data-sound onclick="toggleSound()" aria-label="Ouvir no celular" aria-pressed="false"><i class="ph-light ph-device-mobile-speaker"></i></button>
           </div>
         </section>
-        <div class="media-empty"><i class="ph-light ph-music-notes"></i><span>Nada tocando</span></div>
+        <div class="media-empty"><i class="ph-light ph-music-notes"></i><span>Nada tocando</span><button class="media-btn" data-sound onclick="toggleSound()" aria-label="Ouvir no celular" aria-pressed="false"><i class="ph-light ph-device-mobile-speaker"></i></button></div>
       </section>
 
       <section class="widget" data-widget="status">
@@ -281,11 +282,13 @@
       <button class="icon-btn" onclick="closeScreen()" aria-label="Sair da tela"><i class="ph-light ph-x"></i></button>
       <button class="icon-btn" id="screenKbBtn" onpointerdown="event.preventDefault()" onclick="toggleScreenKeyboard()" aria-label="Teclado"><i class="ph-light ph-keyboard"></i></button>
       <button class="icon-btn" onpointerdown="event.preventDefault()" onclick="fitScreen()" aria-label="Mostrar a tela inteira"><i class="ph-light ph-corners-out"></i></button>
+      <button class="icon-btn" data-sound onpointerdown="event.preventDefault()" onclick="toggleSound()" aria-label="Ouvir no celular" aria-pressed="false"><i class="ph-light ph-device-mobile-speaker"></i></button>
       <button class="icon-btn" onclick="openScreenMenu()" aria-label="Opções"><i class="ph-light ph-sliders-horizontal"></i></button>
       <button class="icon-btn" id="screenHideBtn" onpointerdown="event.preventDefault()" onclick="toggleScreenAutoHide()" aria-label="Ocultar a barra"><i class="ph-light ph-caret-double-down"></i></button>
     </div>
     <div class="screen-keys" id="screenKeys" hidden></div>
   </div>
+  <div class="screen-details mono" id="screenDetails" hidden></div>
   <button class="screen-handle" id="screenHandle" aria-label="Mostrar a barra" hidden></button>
   <textarea class="screen-input" id="screenInput" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" tabindex="-1" aria-label="Digitar no PC"></textarea>
 </div>
@@ -355,6 +358,12 @@
       <div class="setting"><span>Suspender</span><label class="switch"><input type="checkbox" id="confirmSleep" checked><i></i></label></div>
       <div class="setting"><span>Bloquear</span><label class="switch"><input type="checkbox" id="confirmLock" checked><i></i></label></div>
     </div>
+    <div class="group-label">Controle da tela</div>
+    <div class="panel tight">
+      <div class="setting"><label for="videoFormat">Vídeo da tela</label><select class="select" id="videoFormat" onchange="onVideoFormatChange()"></select></div>
+      <div class="setting" id="videoRetest" hidden><span>Um formato não funcionou</span><button class="btn-mini" onclick="retestVideo()">Testar de novo</button></div>
+      <p class="setting-note" id="videoNote"></p>
+    </div>
     <div class="group-label only-app">Notificações</div>
     <div class="panel tight only-app"><div class="setting"><span>Status do PC</span><label class="switch"><input type="checkbox" id="notificationsEnabled" checked><i></i></label></div></div>
     <div class="group-label">Painel do PC</div>
@@ -380,7 +389,7 @@
     <div class="about-hero">
       <div class="about-mark"><img src="logo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" /><span class="about-fallback" style="display:none;">N</span></div>
       <div class="about-name">NeoShell</div>
-      <div class="about-ver mono">v<span class="app-version">2.8.0</span></div>
+      <div class="about-ver mono">v<span class="app-version">2.10.1</span></div>
     </div>
     <div class="group-label">GitHub</div>
     <div class="stat-grid">
@@ -548,6 +557,9 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>
+<script src="audio-worklet.js"></script>
+<script src="audio.js"></script>
 <script src="screen.js"></script>
+<script src="video.js"></script>
 </body>
 </html>

@@ -2,13 +2,16 @@
 
 Controle seu PC com Windows ou Ubuntu pelo celular, na rede Wi-Fi de casa ou do trabalho usando tailscale, ou com abertura de porta (não recomendamos) ou com VPN tradicional, sem nuvem e sem conta.
 
-Versão 2.8.0, modificada a partir do [NeoShell 2.4 de rud1x](https://github.com/rud1x/NeoShell), sob a licença GPL-3.0.
+Versão 2.10.1.
+
+> **Este projeto é um fork do [NeoShell](https://github.com/rud1x/NeoShell), criado por [rud1x](https://github.com/rud1x).** Ele parte da versão 2.4 do original e segue separado, sob a mesma licença GPL-3.0. Problemas e sugestões desta edição devem vir para [este repositório](https://github.com/borges-tecnologias/NeoShell), não para o original.
 
 ## O que dá para fazer
 
 - **Ver e controlar a tela do PC**, com mouse e teclado, pelo celular
 - Bloquear, suspender, reiniciar e desligar o PC
 - Controlar a música e o volume
+- **Ouvir no celular o som do computador**
 - Ver o uso de processador, GPU, memória RAM, VRAM e disco, com gráfico
 - Abrir programas da pasta `NeoShellApps` e sites no navegador do PC
 - Criar botões com seus próprios comandos
@@ -16,7 +19,7 @@ Versão 2.8.0, modificada a partir do [NeoShell 2.4 de rud1x](https://github.com
 
 ## Começar no Windows
 
-1. Abra `dist\NeoShell-Windows.exe`. Não precisa instalar. Funciona no Windows 10 e no 11, de 64 bits.
+1. Baixe o `NeoShell-Windows-X.Y.Z.exe` na [última versão](https://github.com/borges-tecnologias/NeoShell/releases/latest) e abra. Não precisa instalar. Funciona no Windows 10 e no 11, de 64 bits.
 2. O programa não tem assinatura digital, então o Windows pode mostrar um aviso do SmartScreen. Clique em **Mais informações** e em **Executar assim mesmo**.
 3. Se o Firewall do Windows perguntar, permita o acesso em **redes privadas**.
 4. A página **Início** mostra o QR Code para conectar o celular.
@@ -29,10 +32,10 @@ Fechar a janela deixa o NeoShell na bandeja, ao lado do relógio. Para encerrar,
 
 Funciona no Ubuntu 26.04 com a área de trabalho padrão (GNOME em Wayland).
 
-1. Na pasta do projeto, instale o pacote. O `apt` baixa o que faltar:
+1. Baixe o `neoshell-Ubuntu-X.Y.Z.deb` na [última versão](https://github.com/borges-tecnologias/NeoShell/releases/latest) e instale na pasta em que ele ficou. O `apt` baixa o que faltar:
 
    ```sh
-   sudo apt install ./dist/neoshell-Ubuntu.deb
+   sudo apt install ./neoshell-Ubuntu-*.deb
    ```
 
 2. Abra o **NeoShell** no menu de aplicativos.
@@ -47,7 +50,7 @@ Para remover: `sudo apt remove neoshell`. Se o NeoShell abre junto com o sistema
 
 **Pelo navegador, sem instalar nada:** abra no celular o endereço mostrado na página Início (por exemplo, `http://192.168.0.10:8000`) e digite a chave.
 
-Instale dist/NeoShell-Android.apk no seu Android
+Baixe o `NeoShell-Android-X.Y.Z.apk` na [última versão](https://github.com/borges-tecnologias/NeoShell/releases/latest) e instale no seu Android
 
 **Pelo app Android:** toque em **Adicionar PC** e em **Ler QR Code**.
 
@@ -68,17 +71,30 @@ O botão de teclado abre o teclado do celular e uma barra com Esc, Ctrl, Alt, Wi
 
 A seta dupla recolhe a barra de botões em um traço discreto. Toque nele para ver a barra de novo; ela some sozinha quando você volta a usar a tela. Arraste o traço para outra borda se ele atrapalhar, ou toque no alfinete para deixar a barra fixa.
 
+No app, a tela chega em vídeo quando o PC e o celular dão conta, e em JPEG quando não. O **Automático** tenta H.265 e depois H.264. Para escolher o formato, abra **Configurações** no app, em **Vídeo da tela**. No navegador, é sempre JPEG.
+
 No PC, um aviso aparece enquanto alguém vê a tela, com o botão **Encerrar**. Para desativar de vez, desmarque a opção em **Configurações**.
 
 No Ubuntu, a barra do GNOME também mostra um indicador laranja. Clicar nele encerra o controle da tela.
 
 Com o PC bloqueado, a tela não aparece no celular em nenhum dos dois sistemas. O Windows não permite ver nem controlar três coisas: a tela de bloqueio, os avisos de administrador (UAC) e janelas abertas como administrador. Se você bloquear o PC pelo celular, só dá para desbloquear no próprio PC.
 
+## Ouvir o som do PC no celular
+
+Com o PC aberto no celular, toque no botão com um celular, no player ou na barra do controle da tela. O som passa para o celular e o PC fica mudo. Toque de novo, no mesmo botão, para devolver.
+
+- No app, o som continua com a tela apagada ou em outro app. A notificação também tem um botão para devolver o som. No navegador, o som pode parar quando a tela apaga.
+- O controle de volume do painel passa a ajustar o celular, sem mexer no PC.
+- Funciona com um celular por vez. Se o celular sair da rede, o som volta ao PC em cerca de 5 s.
+- O microfone do PC nunca é usado.
+
+No PC, um aviso aparece enquanto o som está no celular, com o botão **Encerrar**. Para desativar de vez, desmarque a opção em **Configurações**.
+
 ## Compilar
 
 ### Windows
 
-Instale o [Python 3.12 de 64 bits](https://www.python.org/downloads/) e dê dois cliques em `compilar-windows.bat`. O resultado sai em `dist\NeoShell-Windows.exe`. O teste da GPU fica em `.venv\Scripts\python teste_windows.py`.
+Instale o [Python 3.12 de 64 bits](https://www.python.org/downloads/) e dê dois cliques em `compilar-windows.bat`. O resultado sai em `dist\NeoShell-Windows.exe`. Os testes da GPU e do som ficam em `.venv\Scripts\python teste_windows.py`.
 
 ### Ubuntu
 
@@ -86,7 +102,7 @@ Rode `./compilar-linux.sh`. O resultado sai em `dist/neoshell-Ubuntu.deb`. Os te
 
 ### Android
 
-Instale no seu Android o arquivo dist/NeoShell-Android.apk, ele é que vai controlar teu Windows ou teu Ubuntu.
+Instale no seu Android o APK da [última versão](https://github.com/borges-tecnologias/NeoShell/releases/latest), ele é que vai controlar teu Windows ou teu Ubuntu.
 
 Instale o [Node.js](https://nodejs.org) 22 ou mais novo e o [Android Studio](https://developer.android.com/studio), e abra o Android Studio uma vez para ele baixar o SDK. Depois, dê dois cliques em `apk\compilar-apk.bat`. O resultado sai em `apk\NeoShell-debug.apk`.
 
@@ -110,6 +126,7 @@ O app funciona no Android 8 ou mais novo. Se o NeoShell original, ou um APK comp
 | "A porta 8000 já está em uso" | Escolha outra porta em **Configurações** e leia o QR Code de novo. |
 | O QR Code mostra o IP errado | Com VPN ou mais de uma rede, escolha o IP certo na lista ao lado do QR Code. |
 | A imagem da tela está lenta | Nas opções da tela, escolha **Rápida**. Use o Wi-Fi de 5 GHz e, se puder, o PC no cabo. |
+| O som falha no celular | Use o Wi-Fi de 5 GHz. No Android, deixe a bateria do NeoShell como **Sem restrições**. |
 | "Atualize o NeoShell no PC" | O app é mais novo que o programa. Abra o `dist\NeoShell.exe` atual ou instale o `.deb` atual. |
 | No Ubuntu, a tela aparece como desativada | O controle da tela só funciona no GNOME. Em outras áreas de trabalho, o resto do programa continua funcionando. |
 | No Ubuntu, fechar a janela encerra o programa | A extensão de ícones da bandeja (AppIndicators) está desligada. Ligue em **Extensões**. |
@@ -118,7 +135,11 @@ O app funciona no Android 8 ou mais novo. Se o NeoShell original, ou um APK comp
 
 ## Segurança
 
-Quem tem a chave de acesso pode ver a tela e executar **qualquer comando** no PC. A conexão usa HTTP sem criptografia, inclusive a imagem da tela e o que você digita nela: use só em redes de confiança e nunca abra a porta do NeoShell para a internet no roteador.
+Quem tem a chave de acesso pode ver a tela e executar **qualquer comando** no PC. A conexão usa HTTP sem criptografia, inclusive a imagem da tela, o som e o que você digita: use só em redes de confiança e nunca abra a porta do NeoShell para a internet no roteador.
+
+## Atualizações
+
+Ao abrir, o NeoShell do PC e o app do celular consultam as [versões publicadas](https://github.com/borges-tecnologias/NeoShell/releases) neste repositório e avisam se houver uma mais nova. Nada é baixado nem instalado sozinho. Para consultar na hora, use **Verificar atualizações**, em **Sobre e ajuda** no PC ou no menu do app.
 
 ## Mais informações
 
@@ -128,5 +149,5 @@ Quem tem a chave de acesso pode ver a tela e executar **qualquer comando** no PC
 
 ## Licença e créditos
 
-GPL-3.0, no arquivo [LICENSE](LICENSE). Se você distribuir o programa, distribua também o código-fonte. Criado por [rud1x](https://github.com/rud1x). Visualizador de tela [noVNC](https://github.com/novnc/noVNC) (MPL-2.0). Ícones [Phosphor](https://phosphoricons.com) (MIT) e fonte [Manrope](https://github.com/sharanda/manrope) (OFL).
+GPL-3.0, no arquivo [LICENSE](LICENSE). Se você distribuir o programa, distribua também o código-fonte. Projeto original: [NeoShell](https://github.com/rud1x/NeoShell), de [rud1x](https://github.com/rud1x). Visualizador de tela [noVNC](https://github.com/novnc/noVNC) (MPL-2.0). Vídeo [PyAV](https://github.com/PyAV-Org/PyAV) (BSD-3) e [FFmpeg](https://ffmpeg.org) (LGPL/GPL). Ícones [Phosphor](https://phosphoricons.com) (MIT) e fonte [Manrope](https://github.com/sharanda/manrope) (OFL).
 # NeoShell

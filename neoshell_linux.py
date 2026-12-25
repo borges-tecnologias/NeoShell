@@ -20,7 +20,7 @@ from pathlib import Path
 import gi
 from gi.repository import Gio, GLib
 
-from PIL import Image
+from neoshell_video import Frame
 
 DISPLAY = 'org.gnome.Mutter.DisplayConfig'
 REMOTE = 'org.gnome.Mutter.RemoteDesktop'
@@ -87,11 +87,12 @@ class Capture:
     """Recebe a imagem de um monitor e guarda a sessão do Mutter que também aceita mouse e teclado.
 
     Com a tela bloqueada o GNOME congela a imagem, sem avisar: grab() devolve None e reabre a sessão no desbloqueio.
+    A imagem já vem no tamanho pedido, e é o mesmo objeto enquanto nada muda.
     Quando a pessoa clica em parar, na barra do GNOME, "ended" fica True e nada é reaberto.
     """
 
-    def __init__(self, rect):
-        self.rect = rect
+    def __init__(self, rect, size):
+        self.rect, self.size = rect, size
         self.context = GLib.MainContext.new()       # os sinais do D-Bus chegam por aqui, só dentro de grab()
         self.session = self.stream = self.pipeline = self.image = None
         self.subscriptions = []
@@ -108,7 +109,8 @@ class Capture:
         connector = next((name for name, rect in _monitors() if rect == self.rect), None)
         if connector is None:
             raise OSError('O monitor foi desligado')
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        # Guardada em self: sem referência, a conexão fecha e o Mutter encerra a captura.
+        bus = self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         node = []
         self.context.push_thread_default()
         try:
@@ -131,7 +133,10 @@ class Capture:
         if not node:
             raise OSError('O GNOME não iniciou a captura da tela')
         self.pipeline = Gst.parse_launch(
-            f'pipewiresrc path={node[0]} do-timestamp=true ! video/x-raw,format=BGRx,max-framerate=30/1 ! '
+            f'pipewiresrc path={node[0]} do-timestamp=true ! video/x-raw,format=BGRx,max-framerate=60/1 ! '
+            # Reduzir aqui, fora do Python, é várias vezes mais rápido que no Pillow. O bilinear comum apaga traços das letras.
+            f'videoconvertscale method=bilinear2 n-threads=4 ! video/x-raw,format=BGRx,width={self.size[0]},'
+            f'height={self.size[1]},pixel-aspect-ratio=1/1 ! '
             'appsink name=sink max-buffers=1 drop=true sync=false')
         self.sink = self.pipeline.get_by_name('sink')
         self.pipeline.set_state(Gst.State.PLAYING)
@@ -160,12 +165,12 @@ class Capture:
         ok, data = buffer.map(Gst.MapFlags.READ)
         if ok:
             try:
-                self.image = Image.frombytes('RGB', (w, h), data.data, 'raw', 'BGRX', data.size // h, 1)
+                self.image = Frame((w, h), bytes(data.data), data.size // h)
             finally:
                 buffer.unmap(data)
 
     def grab(self):
-        """Imagem RGB do monitor, ou None com a tela bloqueada."""
+        """Frame do monitor, ou None com a tela bloqueada."""
         while self.context.iteration(False):
             pass
         now = time.monotonic()
@@ -371,15 +376,82 @@ def get_volume():
     return {'success': True, 'level': min(100, level), 'muted': muted}
 
 
-def set_volume(level):
+def set_volume(level, unmute=True):
     _wpctl('set-volume', '@DEFAULT_AUDIO_SINK@', f'{level / 100:.2f}')
-    _wpctl('set-mute', '@DEFAULT_AUDIO_SINK@', '0')
+    if unmute:
+        _wpctl('set-mute', '@DEFAULT_AUDIO_SINK@', '0')
     return {'success': True, 'level': level}
 
 
 def toggle_mute():
     _wpctl('set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle')
     return {'success': True, 'muted': get_volume()['muted']}
+
+
+def parse_outputs(text):
+    """Saídas de som em 'wpctl status -n': {nome: (número, é a padrão, está muda)}."""
+    sinks = text.partition('Sinks:')[2].partition('Sources:')[0]
+    return {name: (number, bool(star), 'MUTED' in rest) for star, number, name, rest in
+            re.findall(r'(\*?)\s+(\d+)\. (\S+)\s+(\[vol.*)', sinks)}
+
+
+def _outputs():
+    return parse_outputs(_wpctl('status', '-n'))
+
+
+def default_output():
+    """Nome da saída de som padrão. O número muda a cada conexão; o nome, não."""
+    name = next((n for n, (_, default, _) in _outputs().items() if default), None)
+    if not name:
+        raise OSError('nenhuma saída de som encontrada')
+    return name
+
+
+def _output(name):
+    found = _outputs().get(name)
+    if not found:
+        raise OSError('a saída de som foi desconectada')
+    return found
+
+
+def is_muted(name):
+    return _output(name)[2]
+
+
+def set_muted(name, muted):
+    _wpctl('set-mute', _output(name)[0], str(int(muted)))
+
+
+class Loopback:
+    """O que uma saída está tocando, em PCM de 16 bits, 48 kHz, estéreo. O PipeWire lê antes do volume e do mudo."""
+
+    def __init__(self, output):
+        gi.require_version('Gst', '1.0')
+        gi.require_version('GstApp', '1.0')
+        from gi.repository import Gst, GstApp  # noqa: F401  (GstApp dá o try_pull_sample ao appsink)
+        Gst.init(None)
+        self.output, self.gst = output, Gst
+        self.pipeline = Gst.parse_launch(
+            'pipewiresrc name=source stream-properties="props,stream.capture.sink=true,node.name=neoshell-som" ! '
+            'audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved ! '
+            'appsink name=sink max-buffers=50 drop=true sync=false')
+        self.pipeline.get_by_name('source').set_property('target-object', output)
+        self.sink = self.pipeline.get_by_name('sink')
+        self.pipeline.set_state(Gst.State.PLAYING)
+
+    def read(self):
+        """Tudo o que chegou desde a última leitura."""
+        out = bytearray()
+        while sample := self.sink.try_pull_sample(0):
+            buffer = sample.get_buffer()
+            out += buffer.extract_dup(0, buffer.get_size())
+        error = self.pipeline.get_bus().pop_filtered(self.gst.MessageType.ERROR)
+        if error:
+            raise OSError(error.parse_error()[0].message)
+        return out
+
+    def close(self):
+        self.pipeline.set_state(self.gst.State.NULL)
 
 
 def _player():

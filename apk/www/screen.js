@@ -37,7 +37,7 @@ function screenPrefs() {
     let p = {};
     try { p = JSON.parse(localStorage.getItem(SCREEN_PREFS_KEY) || '{}'); } catch {}
     return { touch: 'pad', mode: 'balanced', monitor: 0, viewOnly: false, helped: false,
-        autoHide: false, handle: { edge: 'bottom', at: .5 }, ...p };
+        autoHide: false, format: 'auto', details: false, handle: { edge: 'bottom', at: .5 }, ...p };
 }
 
 function setScreenPref(name, value) {
@@ -55,6 +55,7 @@ function openScreen() {
     scr.retries = 0;
     renderScreenKeys();
     pushPage('screenPage');
+    renderScreenDetails();
     try { window.Capacitor?.Plugins?.SystemBars?.hide?.({})?.catch?.(() => {}); } catch {}
     connectScreen();
 }
@@ -66,6 +67,7 @@ function closeScreen() {
     closeScreenMenu();
     hideScreenKeyboard();
     dropScreenConnection();
+    renderScreenDetails();
     popPage('screenPage');
     try { window.Capacitor?.Plugins?.SystemBars?.show?.({})?.catch?.(() => {}); } catch {}
 }
@@ -73,6 +75,7 @@ function closeScreen() {
 function dropScreenConnection() {
     scr.attempt++;                          // respostas de tentativas antigas passam a ser ignoradas
     releaseScreenMods();
+    stopVideo();
     const rfb = scr.rfb;
     scr.rfb = null;
     scr.w = scr.h = 0;
@@ -127,8 +130,10 @@ async function connectScreen() {
 
     const p = screenPrefs();
     const monitor = p.monitor < scr.monitors.length ? p.monitor : 0;
-    const socket = new WebSocket(`ws://${base}/ws?key=${key}&mode=${p.mode}&monitor=${monitor}&view=${p.viewOnly ? 1 : 0}`);
+    const link = Math.random().toString(36).slice(2);       // une o vídeo a esta sessão da tela
+    const socket = new WebSocket(`ws://${base}/ws?key=${key}&mode=${p.mode}&monitor=${monitor}&view=${p.viewOnly ? 1 : 0}&id=${link}`);
     scr.socket = socket;
+    socket.addEventListener('message', countJpeg);
     socket.addEventListener('close', e => {
         if (stale()) return;
         if (e.code === 4001) { dropScreenConnection(); screenStatus('O controle de tela foi encerrado no PC.', true); }
@@ -144,6 +149,7 @@ async function connectScreen() {
         scr.retries = 0;
         watchScreenSize(attempt);
         screenStatus('');
+        startVideo(d, info.video, `ws://${base}/video?key=${key}&id=${link}`);
         if (!isTouchDevice()) rfb.focus({ preventScroll: true });
         if (!screenPrefs().helped) { setScreenPref('helped', true); openScreenMenu(); }
     });
@@ -655,7 +661,8 @@ function renderScreenMenu() {
         <div class="pm-section">Imagem</div>
         ${seg('mode', [['fast', 'Rápida'], ['balanced', 'Equilibrada'], ['sharp', 'Nítida']], p.mode)}
         ${many ? `<div class="pm-section">Monitor</div>${seg('monitor', scr.monitors.map((m, i) => [i, `${i + 1} · ${m.width}×${m.height}`]), p.monitor < scr.monitors.length ? p.monitor : 0)}` : ''}
-        <div class="setting"><span>Só ver, sem controlar</span><label class="switch"><input type="checkbox" ${p.viewOnly ? 'checked' : ''} onchange="chooseScreen('viewOnly', this.checked)"><i></i></label></div>`;
+        <div class="setting"><span>Só ver, sem controlar</span><label class="switch"><input type="checkbox" ${p.viewOnly ? 'checked' : ''} onchange="chooseScreen('viewOnly', this.checked)"><i></i></label></div>
+        <div class="setting"><span>Detalhes da conexão</span><label class="switch"><input type="checkbox" ${p.details ? 'checked' : ''} onchange="chooseScreen('details', this.checked)"><i></i></label></div>`;
 }
 
 function chooseScreen(name, value) {
@@ -663,6 +670,7 @@ function chooseScreen(name, value) {
     setScreenPref(name, name === 'monitor' ? parseInt(value) : value);
     renderScreenMenu();
     if (name === 'touch') placeScreenPointer();
+    else if (name === 'details') renderScreenDetails();
     else restartScreen();
 }
 

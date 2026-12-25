@@ -9,6 +9,7 @@ import ctypes
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 import string
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -27,9 +29,10 @@ from pathlib import Path
 
 import psutil
 
-VERSION = '2.8.0'
-UPSTREAM_VERSION = '2.4'      # versão do projeto original em que esta edição se baseia
-GITHUB_REPO = 'rud1x/NeoShell'
+from neoshell_ws import Closed, WebSocket
+
+VERSION = '2.10.1'
+GITHUB_REPO = 'borges-tecnologias/NeoShell'
 GITHUB_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 GITHUB_RELEASES = f'https://github.com/{GITHUB_REPO}/releases/latest'
 
@@ -85,6 +88,7 @@ def _load_config():
         'auto_start_server': True,
         'screen_enabled': True,     # permite ver e controlar a tela pelo celular
         'firewall_port': 0,         # Linux: última porta em que já perguntamos sobre o firewall
+        'audio_enabled': True,      # permite ouvir o som deste PC no celular
         'theme': 'system',          # 'light' | 'dark' | 'system'
     }
     cfg = {**defaults, **(data if isinstance(data, dict) else {})}
@@ -127,15 +131,20 @@ def list_apps():
 # ============================================================
 
 def newer_version():
-    """Devolve a versão mais nova publicada no GitHub, ou None. Lança exceção sem internet."""
+    """Versão publicada em Releases, se for mais nova que esta, ou None. Lança exceção sem internet."""
     req = urllib.request.Request(GITHUB_API, headers={'User-Agent': 'NeoShell'})
-    with urllib.request.urlopen(req, timeout=6) as response:
-        tag = (json.loads(response.read().decode('utf-8')).get('tag_name') or '').lstrip('v')
+    try:
+        with urllib.request.urlopen(req, timeout=6) as response:
+            tag = json.loads(response.read().decode('utf-8')).get('tag_name') or ''
+    except urllib.error.HTTPError as e:
+        if e.code == 404:               # o repositório ainda não publicou nenhuma versão
+            return None
+        raise
 
     def parts(v):
-        nums = [int(x) for x in v.split('.')]
-        return nums + [0] * (4 - len(nums))
-    return tag if tag and parts(tag) > parts(UPSTREAM_VERSION) else None
+        nums = [int(x) for x in re.findall(r'\d+', v)[:3]]
+        return nums + [0] * (3 - len(nums))
+    return tag.lstrip('v') if parts(tag) > parts(VERSION) else None
 
 
 # ============================================================
@@ -245,8 +254,9 @@ _media = ThreadPoolExecutor(1, 'midia')
 
 
 def _endpoint():
-    import comtypes  # noqa: F401  (inicializa o COM nesta thread)
+    import comtypes
     from pycaw.pycaw import AudioUtilities
+    comtypes.CoInitialize()             # o import só faz isso na primeira thread, que pode ter sido a da captura
     return AudioUtilities.GetSpeakers().EndpointVolume
 
 
@@ -270,18 +280,20 @@ def get_volume():
 def set_volume(level):
     level = max(0, min(100, int(level)))
     if not IS_WINDOWS:
-        return _in_thread(_audio, lambda: linux.set_volume(level), {})
+        return _in_thread(_audio, lambda: linux.set_volume(level, unmute=not audio_session()), {})
 
     def work():
         v = _endpoint()
         v.SetMasterVolumeLevelScalar(level / 100.0, None)
-        if v.GetMute():
+        if v.GetMute() and not audio_session():     # com o som no celular, o PC continua mudo
             v.SetMute(0, None)
         return {'success': True, 'level': level}
     return _in_thread(_audio, work, {})
 
 
 def toggle_mute():
+    if audio_session():
+        return {'success': False, 'error': 'O som deste PC está no celular'}
     if not IS_WINDOWS:
         return _in_thread(_audio, linux.toggle_mute, {})
 
@@ -364,6 +376,37 @@ class _Nvidia:
         return found
 
 
+def com_method(obj, index, *types):
+    """Método COM pela posição na tabela do objeto."""
+    table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    call = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, *types)(table[index])
+    return lambda *args: call(obj, *args)
+
+
+def com_items(obj, index):
+    """Percorre um método Enum* do DXGI, liberando cada item depois do uso."""
+    for i in range(32):
+        item = ctypes.c_void_p()
+        if com_method(obj, index, ctypes.c_uint32, ctypes.c_void_p)(i, ctypes.byref(item)):
+            return
+        try:
+            yield item
+        finally:
+            com_method(item, 2)()               # Release
+
+
+def dxgi_adapters():
+    """Placas de vídeo do Windows, na ordem do DXGI. Cada uma só vale até a próxima volta do laço."""
+    iid = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID('770aae78-f26f-4dba-a829-253c83d1b387').bytes_le)
+    factory = ctypes.c_void_p()
+    if ctypes.WinDLL('dxgi').CreateDXGIFactory1(iid, ctypes.byref(factory)):
+        raise OSError('DXGI indisponível')
+    try:
+        yield from com_items(factory, 12)       # EnumAdapters1
+    finally:
+        com_method(factory, 2)()
+
+
 class _WindowsGpu:
     """Lê qualquer placa (AMD, Intel ou NVIDIA) no Windows 10 e 11, pelas mesmas fontes do Gerenciador de Tarefas.
 
@@ -410,28 +453,12 @@ class _WindowsGpu:
     @classmethod
     def _adapters(cls):
         """{luid: (memória dedicada, memória compartilhada)}, em bytes, sem as placas simuladas por software."""
-        def method(obj, index, *types):     # chama um método COM pela posição na tabela
-            table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-            call = ctypes.WINFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, *types)(table[index])
-            return lambda *args: call(obj, *args)
-
-        iid = (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID('770aae78-f26f-4dba-a829-253c83d1b387').bytes_le)
-        factory, found = ctypes.c_void_p(), {}
-        if ctypes.WinDLL('dxgi').CreateDXGIFactory1(iid, ctypes.byref(factory)):
-            raise OSError('DXGI indisponível')
-        try:
-            for i in range(32):
-                adapter, desc = ctypes.c_void_p(), cls.Adapter()
-                if method(factory, 12, ctypes.c_uint32, ctypes.c_void_p)(i, ctypes.byref(adapter)):     # EnumAdapters1
-                    break
-                try:
-                    failed = method(adapter, 10, ctypes.c_void_p)(ctypes.byref(desc))                   # GetDesc1
-                finally:
-                    method(adapter, 2)()                                                                # Release
-                if not failed and not desc.flags & 2:           # 2: DXGI_ADAPTER_FLAG_SOFTWARE
-                    found[f'luid_0x{desc.luid_high:08x}_0x{desc.luid_low:08x}'] = (desc.dedicated, desc.shared)
-        finally:
-            method(factory, 2)()
+        found = {}
+        for adapter in dxgi_adapters():
+            desc = cls.Adapter()
+            failed = com_method(adapter, 10, ctypes.c_void_p)(ctypes.byref(desc))       # GetDesc1
+            if not failed and not desc.flags & 2:               # 2: DXGI_ADAPTER_FLAG_SOFTWARE
+                found[f'luid_0x{desc.luid_high:08x}_0x{desc.luid_low:08x}'] = (desc.dedicated, desc.shared)
         return found
 
     def _values(self, path):
@@ -601,11 +628,13 @@ def screen_info():
     if not config['screen_enabled']:
         return off
     import neoshell_screen as screen
+    import neoshell_video as video
     try:
         found = screen.monitors()
     except OSError:             # Linux sem GNOME
         return off
-    return {'success': True, 'enabled': True, 'monitors': [{'width': m[2], 'height': m[3]} for m in found]}
+    return {'success': True, 'enabled': True, 'monitors': [{'width': m[2], 'height': m[3]} for m in found],
+            'video': video.formats()}
 
 
 def screen_sessions():
@@ -617,6 +646,23 @@ def screen_sessions():
 def close_screen_sessions():
     if 'neoshell_screen' in sys.modules:
         sys.modules['neoshell_screen'].close_all()
+
+
+def audio_session():
+    """Celular que está com o som deste PC: (ip, segundos), ou None."""
+    audio = sys.modules.get('neoshell_audio')
+    return audio.current() if audio else None
+
+
+def close_audio_session(wait=False):
+    if 'neoshell_audio' in sys.modules:
+        sys.modules['neoshell_audio'].close(wait)
+
+
+def recover_audio():
+    """Devolve o som do PC se o NeoShell fechou de repente enquanto ele estava no celular."""
+    import neoshell_audio as audio
+    audio.recover(CONFIG_FILE.parent)
 
 
 # Último celular que se conectou com a chave certa: (ip, horário).
@@ -677,6 +723,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.route == '/api/screen/ws':
             return self._screen()
+        if self.route == '/api/screen/video':
+            return self._screen_video()
+        if self.route == '/api/audio/ws':
+            return self._audio()
         handlers = {
             '/api/status': lambda: {'status': 'online', 'time': datetime.now().isoformat()},
             '/api/ping': lambda: {'online': True, 'ip': local_ips()[0], 'name': socket.gethostname(),
@@ -685,6 +735,7 @@ class Handler(BaseHTTPRequestHandler):
             '/api/volume/get': get_volume,
             '/api/monitor': lambda: monitor.last,
             '/api/screen/info': screen_info,
+            '/api/audio/info': lambda: {'success': True, 'enabled': config['audio_enabled']},
             '/api/apps': lambda: {'apps': list_apps(), 'path': str(apps_dir())},
         }
         fn = handlers.get(self.route)
@@ -692,24 +743,52 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({'success': False, 'error': 'Rota não encontrada'}, 404)
         self._json(fn())
 
-    def _screen(self):
-        """Troca o HTTP por WebSocket e entrega a conexão ao servidor de tela."""
+    def _websocket(self, timeout):
+        """Troca o HTTP por WebSocket. Devolve None, já respondido, se o pedido não for um."""
         key = self.headers.get('Sec-WebSocket-Key')
-        if not config['screen_enabled']:
-            return self._json({'success': False, 'error': 'O controle de tela está desativado neste PC'}, 403)
         if not key or self.headers.get('Upgrade', '').lower() != 'websocket':
             return self._json({'success': False, 'error': 'Esperado um WebSocket'}, 400)
-        import neoshell_screen as screen
         self.close_connection = True
-        self.connection.settimeout(screen.SOCKET_TIMEOUT)
+        self.connection.settimeout(timeout)
         self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        self.wfile.write(screen.WebSocket.handshake(key))
+        self.wfile.write(WebSocket.handshake(key))
+        return WebSocket(self.connection, self.rfile)
+
+    def _screen(self):
+        if not config['screen_enabled']:
+            return self._json({'success': False, 'error': 'O controle de tela está desativado neste PC'}, 403)
+        import neoshell_screen as screen
         monitor = self.query.get('monitor', '0')
         try:
-            screen.serve(screen.WebSocket(self.connection, self.rfile), self.client_address[0], socket.gethostname(),
-                         int(monitor) if monitor.isdigit() else 0, self.query.get('mode', 'balanced'),
-                         self.query.get('view') == '1', STATIC_DIR / 'fonts' / 'NeoShellSans.ttf')
-        except (screen.Closed, OSError):
+            ws = self._websocket(screen.SOCKET_TIMEOUT)
+            if ws:
+                screen.serve(ws, self.client_address[0], socket.gethostname(),
+                             int(monitor) if monitor.isdigit() else 0, self.query.get('mode', 'balanced'),
+                             self.query.get('view') == '1', STATIC_DIR / 'fonts' / 'NeoShellSans.ttf',
+                             self.query.get('id', ''))
+        except (Closed, OSError):
+            pass
+
+    def _screen_video(self):
+        if not config['screen_enabled']:
+            return self._json({'success': False, 'error': 'O controle de tela está desativado neste PC'}, 403)
+        import neoshell_screen as screen
+        try:
+            ws = self._websocket(screen.SOCKET_TIMEOUT)
+            if ws:
+                screen.serve_video(ws, self.query.get('id', ''), self.query.get('format', ''))
+        except (Closed, OSError):
+            pass
+
+    def _audio(self):
+        if not config['audio_enabled']:
+            return self._json({'success': False, 'error': 'O envio do som está desativado neste PC'}, 403)
+        import neoshell_audio as audio
+        try:
+            ws = self._websocket(audio.GRACE)
+            if ws:
+                audio.serve(ws, self.client_address[0], CONFIG_FILE.parent)
+        except (Closed, OSError):
             pass
 
     def _static(self):
@@ -825,6 +904,7 @@ class Server:
         http, self._http = self._http, None
         self.error = None
         close_screen_sessions()
+        close_audio_session(wait=True)      # o som volta ao PC antes de o programa sair
         if http:
             http.shutdown()
             http.server_close()

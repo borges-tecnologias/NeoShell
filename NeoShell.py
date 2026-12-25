@@ -318,6 +318,7 @@ class Window(QWidget):
         self.shown_state = None     # evita redesenhar o QR e a bandeja sem necessidade
         self.told_about_tray = False
         self.watching = set()       # IPs vendo a tela na última checagem
+        self.listening = None               # celular que está com o som
 
         self.pages = QStackedWidget()
         for build in (self._home_page, self._apps_page, self._settings_page, self._about_page):
@@ -419,18 +420,27 @@ class Window(QWidget):
 
     # ---------- Início ----------
 
+    def _live_bar(self, action, *button):
+        bar, text = QFrame(), label('', 'livetext')
+        bar.setObjectName('live')
+        box = QHBoxLayout(bar)
+        box.setContentsMargins(18, 10, 10, 10)
+        box.addWidget(text, 1)
+        title, glyph, name, color = button or ('Encerrar', 'x', 'danger', 'red')
+        box.addWidget(self.button(title, glyph, action, name, color))
+        bar.hide()
+        return bar, text
+
     def _home_page(self):
         page, box = self._page('Início')
 
-        self.live = QFrame()
-        self.live.setObjectName('live')
-        live_box = QHBoxLayout(self.live)
-        live_box.setContentsMargins(18, 10, 10, 10)
-        self.live_text = label('', 'livetext')
-        live_box.addWidget(self.live_text, 1)
-        live_box.addWidget(self.button('Encerrar', 'x', core.close_screen_sessions, 'danger', 'red'))
-        self.live.hide()
+        self.live, self.live_text = self._live_bar(core.close_screen_sessions)
+        self.live_audio, self.live_audio_text = self._live_bar(lambda: core.close_audio_session())
+        self.update_bar, self.update_text = self._live_bar(
+            self.open_release, 'Baixar', 'arrow-square-out', '', 'text')
         box.addWidget(self.live)
+        box.addWidget(self.live_audio)
+        box.addWidget(self.update_bar)
 
         status, s = card()
         self.state = label('', 'state')
@@ -564,6 +574,7 @@ class Window(QWidget):
             QTimer.singleShot(0, self.ask_firewall)
         running, error = core.server.running, core.server.error
         self.refresh_screen_sessions()
+        self.refresh_audio_session()
         if self.isVisible():
             m, d = core.monitor.last, core.monitor.details
             self.gpu_card.setVisible(m['gpu'] is not None)
@@ -644,6 +655,19 @@ class Window(QWidget):
         if new:
             self.tray.showMessage('Tela aberta no celular', f'{", ".join(sorted(new))} está vendo este PC. '
                                   'Para encerrar, abra o NeoShell.')
+
+    def refresh_audio_session(self):
+        """Quem está na frente do PC precisa saber por que ele está mudo e para onde o som vai."""
+        now = core.audio_session()
+        ip = now and now[0]
+        self.live_audio.setVisible(bool(now))
+        self.tray_stop_audio.setVisible(bool(now))
+        if now:
+            self.live_audio_text.setText(f'Som deste PC no celular ({ip})')
+        if ip and ip != self.listening:
+            self.tray.showMessage('Som deste PC no celular', f'{ip} está ouvindo este PC, que ficou mudo. '
+                                  'Para encerrar, abra o NeoShell.')
+        self.listening = ip
 
     # ---------- Aplicativos ----------
 
@@ -773,6 +797,14 @@ class Window(QWidget):
                           'criptografia: use só em redes de confiança.', 'mute', wrap=True))
         box.addWidget(frame)
 
+        frame, b = card(spacing=6)
+        b.addWidget(label('Som no celular', 'h2'))
+        self.audio_check = QCheckBox('Permitir ouvir o som deste PC no celular')
+        b.addWidget(self.audio_check)
+        b.addWidget(label('Enquanto o celular toca, este PC fica mudo e um aviso aparece aqui. O microfone nunca é '
+                          'usado. O som passa pela rede sem criptografia.', 'mute', wrap=True))
+        box.addWidget(frame)
+
         frame, b = card()
         b.addWidget(label('Pasta de aplicativos', 'h2'))
         self.apps_input = QLineEdit()
@@ -800,6 +832,7 @@ class Window(QWidget):
         self.key_input.setText(c['secret_key'])
         self.apps_input.setText(c['apps_path'])
         self.screen_check.setChecked(c['screen_enabled'])
+        self.audio_check.setChecked(c['audio_enabled'])
         self.startup_check.setChecked(c['auto_start'])
         self.autoserver_check.setChecked(c['auto_start_server'])
         self.settings_msg.setText('')
@@ -839,11 +872,14 @@ class Window(QWidget):
             core.server.stop()
         core.config.update(port=int(port), secret_key=key, apps_path=str(folder),
                            screen_enabled=self.screen_check.isChecked(),
+                           audio_enabled=self.audio_check.isChecked(),
                            auto_start=self.startup_check.isChecked(),
                            auto_start_server=self.autoserver_check.isChecked())
         core.save_config()
         if not self.screen_check.isChecked():
             core.close_screen_sessions()
+        if not self.audio_check.isChecked():
+            core.close_audio_session()
         if restart and not core.server.start():
             self.refresh()
             return self.settings_error(core.server.error)
@@ -897,7 +933,8 @@ class Window(QWidget):
                 'Na página Início, confira se o servidor está ligado.',
                 'No app NeoShell do Android, toque em Adicionar PC e depois em Ler QR Code.',
                 'Sem o app? Abra no navegador do celular o endereço mostrado na página Início e digite a chave.',
-                'Para usar o mouse e o teclado do PC, abra o PC no app e toque em Controlar a tela.'), 1):
+                'Para usar o mouse e o teclado do PC, abra o PC no app e toque em Controlar a tela.',
+                'Para ouvir o som do PC no celular, toque no botão do celular ao lado dos controles de música.'), 1):
             b.addWidget(label(f'{n}.  {step}', 'dim', wrap=True))
         box.addWidget(frame)
 
@@ -909,11 +946,14 @@ class Window(QWidget):
 
         frame, b = card(spacing=10)
         b.addWidget(label('Créditos', 'h2'))
-        b.addWidget(label('Projeto original de rud1x (github.com/rud1x/NeoShell), sem vínculo com esta edição. Versão em português do Brasil '
-                          'modificada a partir da 2.4, sob a licença GPL-3.0.', 'dim', wrap=True))
+        b.addWidget(label('Este é um fork do NeoShell 2.4, projeto original de rud1x (github.com/rud1x/NeoShell), sem vínculo com '
+                          'esta edição. Português do Brasil, sob a licença GPL-3.0.', 'dim', wrap=True))
         box.addWidget(frame)
         box.addStretch(1)
         return self._scroll(page)
+
+    def open_release(self):
+        QDesktopServices.openUrl(QUrl(core.GITHUB_RELEASES))
 
     def check_updates(self, silent=False):
         def work():
@@ -926,13 +966,17 @@ class Window(QWidget):
 
     def _update_result(self, version, silent):
         if version:
-            self.update_msg.setText(f'O projeto original publicou a versão {version}, que não inclui esta tradução nem o controle da tela. '
-                                    f'<a style="color:{self.colors["accent"]}" href="{core.GITHUB_RELEASES}">Ver no GitHub</a>')
+            self.update_text.setText(f'NeoShell {version} disponível. Você usa a {core.VERSION}.')
+            self.update_bar.show()
+            if silent and not self.isVisible():
+                self.tray.showMessage('Atualização do NeoShell', f'A versão {version} está disponível. Abra o NeoShell para baixar.')
+            self.update_msg.setText(f'A versão {version} está disponível. '
+                                    f'<a style="color:{self.colors["accent"]}" href="{core.GITHUB_RELEASES}">Baixar no GitHub</a>')
         elif silent:
             return
         else:
             self.update_msg.setText('Não foi possível verificar. Confira a internet e tente de novo.' if version == ''
-                                    else 'Você já tem a versão mais recente.')
+                                    else f'Você já tem a versão mais recente ({core.VERSION}).')
         self.update_msg.show()
 
     # ---------- tema ----------
@@ -981,7 +1025,11 @@ class Window(QWidget):
         self.tray_stop_screen = QAction('Encerrar controle da tela', self)
         self.tray_stop_screen.triggered.connect(core.close_screen_sessions)
         self.tray_stop_screen.setVisible(False)
+        self.tray_stop_audio = QAction('Devolver o som a este PC', self)
+        self.tray_stop_audio.triggered.connect(lambda: core.close_audio_session())
+        self.tray_stop_audio.setVisible(False)
         for text, slot in (('Abrir NeoShell', self.show_window), (self.tray_toggle, None), (self.tray_stop_screen, None),
+                           (self.tray_stop_audio, None),
                            (None, None), ('Sair', self.quit)):
             if text is None:
                 menu.addSeparator()
@@ -1069,6 +1117,8 @@ def main():
         QFontDatabase.addApplicationFont(str(f))
     load_glyphs()
     core.monitor.start()
+    core.recover_audio()
+    app.commitDataRequest.connect(lambda _: core.close_audio_session(wait=True))      # o sistema vai desligar
 
     window = Window()
     QLocalServer.removeServer(INSTANCE_NAME)

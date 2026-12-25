@@ -2,6 +2,7 @@
 
 No Windows, também mostra o que o NeoShell lê neste PC, para comparar com o Gerenciador de Tarefas.
 """
+import os
 import time
 import unittest
 
@@ -53,7 +54,102 @@ def show():
             print(f'{name}: indisponível ({e})')
 
 
+def screen():
+    """Compara a captura nova (Desktop Duplication) com a antiga (GDI), por 3 s cada, em todos os monitores."""
+    import neoshell_screen as sc
+    for i, rect in enumerate(sc.monitors(), 1):
+        scale = min(1, 1920 / max(rect[2:]))
+        size = tuple(round(v * scale) for v in rect[2:])
+        for name, capture in (('GDI', sc.GdiCapture(rect)), ('Desktop Duplication', sc.Capture(rect, size))):
+            try:
+                capture.grab()
+                frames, cpu, start = 0, time.process_time(), time.perf_counter()
+                while time.perf_counter() - start < 3:
+                    frame = capture.grab()
+                    if frame and frame.size != size:
+                        frame.image.resize(size, sc.Image.Resampling.BILINEAR, reducing_gap=2)
+                    frames += bool(frame)
+                spent = time.perf_counter() - start
+                error = getattr(capture, 'error', '')
+                print(f'TELA {i} {rect[2]}x{rect[3]}, {name}: {frames / spent:.0f} imagens/s, '
+                      f'{(time.process_time() - cpu) / spent * 100:.0f}% de um núcleo'
+                      + (f'. NÃO FUNCIONOU, usou a GDI: {error}' if error else ''))
+            finally:
+                capture.close()
+
+
+def video():
+    """Mostra quais codificadores de vídeo este PC tem e quanto cada um demora."""
+    import neoshell_video as nv
+    size = (1920, 1080)
+    shots = [nv.Frame(size, os.urandom(4096) * (size[0] * size[1] * 4 // 4096 + 1), size[0] * 4) for _ in range(2)]
+    for shot in shots:
+        shot.data = shot.data[:size[0] * size[1] * 4]
+    for kind, options in nv.ENCODERS.items():
+        for option in options:
+            try:
+                encoder, start = nv.Encoder(kind, *option, size, .12), time.perf_counter()
+                sizes = [len(encoder.encode(shots[i % 2], i == 0)[0]) for i in range(60)]
+                print(f'VIDEO {kind}, {option[0]}: OK, {(time.perf_counter() - start) / 60 * 1000:.1f} ms por quadro'
+                      + ('' if all(sizes) else f', {sizes.count(0)} quadros atrasados'))
+            except Exception as e:
+                print(f'VIDEO {kind}, {option[0]}: não disponível ({str(e)[:60]})')
+
+
+def sound():
+    """O som ainda pode ser capturado com o PC mudo? Toca um tom de 4 s; na segunda metade, com a saída muda."""
+    import array
+    import math
+    import tempfile
+    import wave
+    import winsound
+    from pathlib import Path
+
+    import neoshell_audio as audio
+    audio.prepare_thread()
+
+    def peak(capture):
+        capture.read()                      # descarta o que é de antes
+        end, top = time.time() + 1, 0
+        while time.time() < end:
+            top = max(top, max(map(abs, array.array('h', capture.read())), default=0))
+            time.sleep(.02)
+        return top
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tone = Path(tmp, 'tom.wav')
+        with wave.open(str(tone), 'wb') as f:
+            f.setparams((1, 2, 48000, 0, 'NONE', ''))
+            f.writeframes(array.array('h', (int(6000 * math.sin(i * .0576)) for i in range(4 * 48000))).tobytes())
+        output = audio.default_output()
+        was = audio.is_muted(output)
+        capture = audio.Loopback(output)
+        try:
+            winsound.PlaySound(str(tone), winsound.SND_FILENAME | winsound.SND_ASYNC)
+            time.sleep(.7)
+            before = peak(capture)
+            audio.set_muted(output, True)
+            time.sleep(.3)
+            after = peak(capture)
+        finally:
+            audio.set_muted(output, was)
+            winsound.PlaySound(None, 0)
+            capture.close()
+    print(f'Som capturado: {before} com o PC normal, {after} com o PC mudo.')
+    if before < 100:
+        print('SOM: não foi possível capturar. Confira se a saída de som padrão funciona e tente de novo.')
+    elif after < before / 2:
+        print('SOM: PARE. Este driver não deixa capturar com o PC mudo. Conte isso ao Claude antes de usar o som no celular.')
+    else:
+        print('SOM: OK. O PC pode ficar mudo enquanto o celular toca.')
+
+
 if __name__ == '__main__':
     if core.IS_WINDOWS:
         show()
+        for name, test in (('TELA', screen), ('VIDEO', video), ('SOM', sound)):
+            try:
+                test()
+            except Exception as e:
+                print(f'{name}: o teste falhou ({type(e).__name__}: {e}). Conte isso ao Claude.')
     unittest.main()

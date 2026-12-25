@@ -10,6 +10,9 @@ NeoShell controla um PC com Windows ou Ubuntu pelo celular na rede local. Esta �
 - Mudou uma rota da API? Atualize `neoshell_core.py`, `apk/www/app.js` e a tabela em `ARQUITETURA.md`. Não quebre as rotas existentes nem o formato do QR Code.
 - A interface do celular e a do navegador são o mesmo código em `apk/www`. Não crie outra cópia.
 - O controle da tela fica em `neoshell_screen.py` (PC) e `apk/www/screen.js` (celular). O aviso no PC enquanto alguém vê a tela é obrigatório: não crie um modo oculto.
+- O som do PC fica em `neoshell_audio.py` (PC) e `apk/www/audio.js` (celular). Vale a mesma regra: o aviso no PC é obrigatório, e a captura nunca usa o microfone.
+- O vídeo da tela fica em `neoshell_video.py` (PC) e `apk/www/video.js` (celular). O JPEG é a reserva obrigatória e aparece sempre primeiro.
+- Os botões de som (`data-sound`) mostram um estado só, o de `sound` em `audio.js`. Não crie outro estado.
 - Texto ou tecla que muda entre Windows e Linux entra em `LINUX_ACTIONS` (`app.js`) ou `LINUX_KEYS` (`screen.js`). O app decide pelo campo `system` de `/api/ping`; sem ele, é Windows.
 - Não mexa em `_original/`.
 - Mantenha a licença GPL-3.0 e o crédito a rud1x.
@@ -19,8 +22,19 @@ NeoShell controla um PC com Windows ou Ubuntu pelo celular na rede local. Esta �
 
 - Mantenha a checagem `is_relative_to` em `Handler._static`. Sem ela, a chave de acesso vaza para a rede.
 - Mantenha os imports de `pycaw`, `comtypes` e `winrt` dentro das funções, nas threads próprias.
+- O PC nunca pode ficar mudo por engano: grave `som-mudo.json` antes de silenciar e só apague depois de devolver (`Mute`).
+- O celular toca o som pelo WebView. O sinal de vida responde aos dados que chegam; não troque por `setInterval`, que o Android atrasa com a tela apagada.
+- `Loopback`, `default_output`, `is_muted` e `set_muted` têm a mesma forma nos dois sistemas. Mudou em um, mude no outro.
 - `screen.js` usa uma parte interna do noVNC (`RFB.messages.pointerEvent` e `_sock`). Se trocar a versão em `gerar-novnc.mjs`, teste mouse, teclado e zoom.
 - `neoshell_screen.py` não usa numpy de propósito: o Pillow faz o mesmo mais rápido e o `.exe` fica menor.
+- `Capture(rect, size)` devolve a imagem já reduzida, e o mesmo objeto enquanto nada muda: `write_loop` usa isso para não gastar processador com a tela parada. No Windows, `GdiCapture` é a reserva obrigatória.
+- **Nunca espere o decodificador do celular sem limite de tempo.** No Galaxy S25, `isConfigSupported` dizia que sim e `flush()` nunca respondia, e a tela não abria. Só vale o primeiro quadro desenhado, em até 2 s. `gerar-novnc.mjs` tira essa consulta do noVNC: `novnc.js` não pode conter `isConfigSupported`.
+- Formato novo entra em `ENCODERS` e `FORMATS` (`neoshell_video.py`) e em `VIDEO_NAMES` (`video.js`), na mesma ordem de tentativa. O Chrome do PC não decodifica H.265: teste em um celular real.
+- O vídeo antigo ainda está fechando quando o próximo formato abre: em `drop_video`, encerre sempre o vídeo recebido, nunca "o atual".
+- Com a imagem nítida na tela, mudança pequena sai em blocos (`Video._patch`), nunca em vídeo: um quadro de vídeo borraria a tela a cada piscada do cursor.
+- O PC só manda blocos nítidos a um app que confirma os quadros (mensagem 4). Mensagem nova entre PC e app precisa desse cuidado, para não quebrar a versão antiga do outro lado.
+- O decodificador do Android segura quadros por dentro sem contar em `decodeQueueSize`. Por isso `video.js` limita os aceitos e não mostrados (`depth`), e o PC limita os enviados (`MAX_FLIGHT`). Mexeu nisso, teste de novo o decodificador que trava calado no meio do uso.
+- No Linux, mantenha `method=bilinear2` no GStreamer: o `bilinear` comum apaga traços das letras.
 - No Linux, mantenha `typing_sequence` e `KEY_GAP`: sem eles, os acentos somem ou trocam de lugar.
 - Se a pessoa parar a tela pela barra do GNOME, não reabra a captura (`Capture.ended`).
 - O `.deb` usa o PyQt6 do Ubuntu (6.10), não o 6.8 do `requirements.txt`. Dependência nova entra em `Depends`, no `compilar-linux.sh`.
@@ -74,7 +88,9 @@ O código está pronto e o `.exe` foi compilado, mas os contadores da GPU só fo
 
 ## Versão
 
-A versão aparece em seis lugares: `VERSION` (`neoshell_core.py`), `CURRENT_VERSION` (`apk/www/app.js`), `apk/package.json`, `version_info.txt`, `README.md` e `apk/www/index.html`. `UPSTREAM_VERSION` é outra coisa: a versão do projeto original em que esta edição se baseia.
+A versão aparece em seis lugares: `VERSION` (`neoshell_core.py`), `CURRENT_VERSION` (`apk/www/app.js`), `apk/package.json`, `version_info.txt`, `README.md` e `apk/www/index.html`.
+
+A verificação de atualizações lê a última versão em Releases de `borges-tecnologias/NeoShell` (`newer_version` no PC, `checkUpdates` no app) e compara com a instalada. Ao lançar, publique uma Release com a tag `vX.Y.Z` e os três instaladores; sem isso, ninguém é avisado. O projeto é um fork: mantenha o crédito a rud1x no README e na tela Sobre.
 
 ## Rodar e testar
 
@@ -84,6 +100,8 @@ A versão aparece em seis lugares: `VERSION` (`neoshell_core.py`), `CURRENT_VERS
 .venv\Scripts\python teste_windows.py
 node --check apk\www\app.js
 node --check apk\www\screen.js
+node --check apk\www\audio.js
+node apk\teste_som.mjs
 ```
 
 No Ubuntu:
@@ -94,7 +112,7 @@ python3 teste_linux.py
 ./compilar-linux.sh
 ```
 
-Para testar a tela sem mexer na área de trabalho, use um GNOME isolado: `dbus-run-session` com `gnome-shell --headless --virtual-monitor 1600x900`, e `HOME`, `XDG_*_HOME` e `XDG_RUNTIME_DIR` próprios.
+Para testar a tela sem mexer na área de trabalho, use um GNOME isolado: `dbus-run-session` com `gnome-shell --headless --virtual-monitor 1600x900`, e `HOME`, `XDG_*_HOME` e `XDG_RUNTIME_DIR` próprios. Defina essas variáveis **antes** do `dbus-run-session` (com `env -i`): depois dele, os serviços do D-Bus usam a sessão real e derrubam a acessibilidade e o portal de documentos da pessoa. Para o som, use saídas falsas do PipeWire, nunca as placas reais.
 
 `--screenshots` salva as quatro páginas nos dois temas e fecha. Feche antes o NeoShell que estiver aberto: só roda um por vez.
 
@@ -104,9 +122,13 @@ Compilar: `compilar-windows.bat`, `compilar-linux.sh` e `apk\compilar-apk.bat`.
 
 ## Pendências
 
-- Conferir a versão 2.8.0 em um Windows real, começando pela GPU (veja a tarefa em "Medidores").
+- **Som no Windows, antes de tudo:** rodar `teste_windows.py` em um PC real. A captura com o PC mudo só foi confirmada no Ubuntu. Se a linha `SOM:` disser PARE, não contorne: explique as opções à pessoa.
+- Testar o som em um Windows real: troca de saída (fone, HDMI, Bluetooth), saída em 44,1 kHz ou 5.1 e encerrar pelo Gerenciador de Tarefas.
+- Testar o som no Galaxy S25 e no Motorola Edge 50 Ultra: tela apagada por 10 min, ligação e Wi-Fi que oscila.
+- Conferir a versão 2.10.0 em um Windows real, começando pela GPU (veja a tarefa em "Medidores").
 - Testar no Ubuntu mais de um monitor, escala acima de 100% e suspender, reiniciar e desligar de verdade.
-- Testar o controle da tela em um Windows real: desempenho, mais de um monitor, telas com escala acima de 100% e ponteiro do mouse na imagem.
+- Testar o vídeo da tela: Galaxy S25 (qual formato aparece em **Detalhes da conexão**), a imagem nítida no Edge 50 Ultra e placas AMD e Intel. No Ubuntu, AMD e Intel ainda codificam pelo processador (falta VAAPI).
+- Testar o controle da tela em um Windows real: Desktop Duplication (`teste_windows.py`, linhas `TELA` e `VIDEO`), desempenho, mais de um monitor, telas com escala acima de 100% e ponteiro do mouse na imagem.
 - Testar música, volume, energia, firewall e temperatura em um Windows real. O `.exe` foi compilado e testado no Wine, que não oferece essas funções.
 - `compilar-windows.bat` ainda não foi executado em um Windows real. O `apk\compilar-apk.bat` já foi e funciona.
 
