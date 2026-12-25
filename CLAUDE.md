@@ -98,7 +98,9 @@ O botão **Atualizar** usa `install_update` (`neoshell_core.py`) no PC e `Atuali
 - A Release precisa ter um só `.exe`, um só `.deb` e um só `.apk`.
 - No Windows, o `.exe` aberto muda de nome para `.antigo`, e a versão nova o apaga. `PYINSTALLER_RESET_ENVIRONMENT` é obrigatória ao abrir a versão nova.
 - `--updated PID` faz a versão nova esperar a anterior fechar. Não mude esse argumento: quem o passa é a versão antiga.
-- O APK precisa ser assinado sempre com a mesma chave (`~/.android/debug.keystore` do PC que compila). Com outra, o Android recusa a atualização.
+- O APK publicado sai só de `apk/compilar-apk.sh`, assinado com a pasta `~/.neoshell-assinatura` do PC de quem mantém o projeto. Nunca envie essa pasta ao GitHub nem mostre a senha. Com outra chave, o Android recusa a atualização.
+- Até a 2.11.1, o app usava a chave de teste. Mantenha `--lineage` e `--rotation-min-sdk-version 28`: sem eles, essas versões não atualizam. O Android 8 continua na chave antiga.
+- `apk/compilar-apk.bat` gera um APK de teste, que não atualiza o app publicado. Não o coloque em uma Release.
 
 O projeto é um fork: mantenha o crédito a rud1x no README e na tela Sobre.
 
@@ -128,7 +130,7 @@ Para testar a tela sem mexer na área de trabalho, use um GNOME isolado: `dbus-r
 
 Para testar a interface do celular, abra `http://localhost:8000` com o servidor ligado e use o modo de dispositivo do navegador.
 
-Compilar: `compilar-windows.bat`, `compilar-linux.sh` e `apk\compilar-apk.bat`.
+Compilar: `compilar-windows.bat`, `compilar-linux.sh`, `apk/compilar-apk.sh` (APK final) e `apk\compilar-apk.bat` (APK de teste).
 
 ## Pendências
 
@@ -148,4 +150,4 @@ Compilar: `compilar-windows.bat`, `compilar-linux.sh` e `apk\compilar-apk.bat`.
 - HTTPS ou chave fora da URL, mantendo compatibilidade com o app atual.
 - Botão para cancelar o desligamento durante os 10 s.
 - Capa do álbum em `/api/media/now` (o app já aceita o campo `artwork`).
-- Assinatura digital do `.exe` e APK de release assinado.
+- Assinatura digital do `.exe`.

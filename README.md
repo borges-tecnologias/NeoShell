@@ -2,7 +2,7 @@
 
 Controle seu PC com Windows ou Ubuntu pelo celular, na rede Wi-Fi de casa ou do trabalho usando tailscale, ou com abertura de porta (não recomendamos) ou com VPN tradicional, sem nuvem e sem conta.
 
-Versão 2.11.1.
+Versão 2.11.2.
 
 > **Este projeto é um fork do [NeoShell](https://github.com/rud1x/NeoShell), criado por [rud1x](https://github.com/rud1x).** Ele parte da versão 2.4 do original e segue separado, sob a mesma licença GPL-3.0. Problemas e sugestões desta edição devem vir para [este repositório](https://github.com/borges-tecnologias/NeoShell), não para o original.
 
@@ -104,7 +104,7 @@ Rode `./compilar-linux.sh`. O resultado sai em `dist/neoshell-Ubuntu.deb`. Os te
 
 Instale no seu Android o APK da [última versão](https://github.com/borges-tecnologias/NeoShell/releases/latest), ele é que vai controlar teu Windows ou teu Ubuntu.
 
-Instale o [Node.js](https://nodejs.org) 22 ou mais novo e o [Android Studio](https://developer.android.com/studio), e abra o Android Studio uma vez para ele baixar o SDK. Depois, dê dois cliques em `apk\compilar-apk.bat`. O resultado sai em `apk\NeoShell-debug.apk`.
+Instale o [Node.js](https://nodejs.org) 22 ou mais novo e o [Android Studio](https://developer.android.com/studio), e abra o Android Studio uma vez para ele baixar o SDK. Depois, dê dois cliques em `apk\compilar-apk.bat`. O resultado sai em `apk\NeoShell-debug.apk`, um APK de teste que não atualiza o app publicado. O APK final sai de `apk/compilar-apk.sh`, no Ubuntu, e exige a chave de assinatura do projeto.
 
 No Ubuntu, com o SDK e um Java 21 instalados, ajuste os dois caminhos e rode (se a pasta veio do Windows, apague antes `apk/node_modules`):
 

@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2.11.2 (25/12/2026)
+
+- O APK passa a ser a versão final, fora do modo de teste, e assinado com uma chave própria. Com isso, a depuração USB não dá mais acesso aos dados do app.
+- A troca de chave não exige desinstalar: quem tem uma versão anterior deste projeto atualiza normalmente.
+- `apk/compilar-apk.sh` gera e assina o APK no Ubuntu.
+
 ## 2.11.1 (25/12/2026)
 
 - Versão de teste do botão **Atualizar**. Não muda nenhuma função.

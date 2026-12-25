@@ -37,7 +37,8 @@ Não há servidor externo. A única chamada à internet é a consulta de versão
 | `compilar-linux.sh` | Gera o pacote `.deb`. |
 | `teste_linux.py` | Testes do teclado, do som e dos atalhos no Linux. |
 | `teste_windows.py` | Testes da GPU no Windows. Mostra os valores do PC e confere se dá para capturar o som com ele mudo. |
-| `compilar-windows.bat`, `apk/compilar-apk.bat` | Compilação com dois cliques. |
+| `compilar-windows.bat`, `apk/compilar-apk.bat` | Compilação com dois cliques. O APK sai em modo de teste. |
+| `apk/compilar-apk.sh` | Gera o APK final, assinado com a chave do projeto. |
 | `_original/` | Arquivos da versão 2.4 antes das mudanças. Só para consulta. |
 
 ## API
