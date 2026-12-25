@@ -90,7 +90,7 @@ O código está pronto e o `.exe` foi compilado, mas os contadores da GPU só fo
 
 A versão aparece em seis lugares: `VERSION` (`neoshell_core.py`), `CURRENT_VERSION` (`apk/www/app.js`), `apk/package.json`, `version_info.txt`, `README.md` e `apk/www/index.html`.
 
-A verificação de atualizações lê a última versão em Releases de `borges-tecnologias/NeoShell` (`newer_version` no PC, `checkUpdates` no app) e compara com a instalada. Ao lançar, publique uma Release com a tag `vX.Y.Z` e os três instaladores; sem isso, ninguém é avisado. O projeto é um fork: mantenha o crédito a rud1x no README e na tela Sobre.
+A verificação de atualizações lê a última versão em Releases de `borges-tecnologias/NeoShell` (`published_version` no PC, `checkUpdates` no app) e compara com a instalada. A resposta ao botão mostra sempre as duas versões, com o mesmo texto no PC e no app. Ao lançar, publique uma Release com a tag `vX.Y.Z` e os três instaladores; sem isso, ninguém é avisado. O projeto é um fork: mantenha o crédito a rud1x no README e na tela Sobre.
 
 ## Rodar e testar
 

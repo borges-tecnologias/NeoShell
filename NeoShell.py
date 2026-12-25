@@ -958,25 +958,31 @@ class Window(QWidget):
     def check_updates(self, silent=False):
         def work():
             try:
-                version = core.newer_version()
+                result = core.published_version()
             except Exception:
-                version = ''
-            self.background_done.emit(lambda: self._update_result(version, silent))
+                result = None
+            self.background_done.emit(lambda: self._update_result(result, silent))
         threading.Thread(target=work, daemon=True).start()
 
-    def _update_result(self, version, silent):
-        if version:
+    def _update_result(self, result, silent):
+        version, order = result or (None, None)
+        self.update_bar.setVisible(order == 1)
+        if order == 1:
             self.update_text.setText(f'NeoShell {version} disponível. Você usa a {core.VERSION}.')
-            self.update_bar.show()
             if silent and not self.isVisible():
                 self.tray.showMessage('Atualização do NeoShell', f'A versão {version} está disponível. Abra o NeoShell para baixar.')
-            self.update_msg.setText(f'A versão {version} está disponível. '
-                                    f'<a style="color:{self.colors["accent"]}" href="{core.GITHUB_RELEASES}">Baixar no GitHub</a>')
+            self.update_msg.setText(f'Você tem a versão {core.VERSION}. A versão {version}, mais nova, está no GitHub. '
+                                    f'<a style="color:{self.colors["accent"]}" href="{core.GITHUB_RELEASES}">Baixar</a>')
         elif silent:
             return
+        elif not result:
+            self.update_msg.setText('Não foi possível verificar. Confira a internet e tente de novo.')
+        elif not version:
+            self.update_msg.setText(f'Você tem a versão {core.VERSION}. O GitHub ainda não tem nenhuma versão publicada.')
+        elif order == 0:
+            self.update_msg.setText(f'A versão que você tem ({core.VERSION}) é a mais recente que está no GitHub ({version}).')
         else:
-            self.update_msg.setText('Não foi possível verificar. Confira a internet e tente de novo.' if version == ''
-                                    else f'Você já tem a versão mais recente ({core.VERSION}).')
+            self.update_msg.setText(f'A versão que você tem ({core.VERSION}) é mais nova que a do GitHub ({version}).')
         self.update_msg.show()
 
     # ---------- tema ----------

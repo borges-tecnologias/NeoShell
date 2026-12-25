@@ -1,5 +1,9 @@
 # Histórico de mudanças
 
+## 2.10.2 (25/12/2026)
+
+- **Verificar atualizações** mostra a versão instalada e a do GitHub, no PC e no app. Avisa também quando a instalada é mais nova ou quando o GitHub ainda não tem nenhuma versão publicada.
+
 ## 2.10.1 (25/12/2026)
 
 - A verificação de atualizações consulta as versões deste repositório, `borges-tecnologias/NeoShell`, e compara com a versão instalada. Antes, consultava o projeto original.

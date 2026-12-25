@@ -31,7 +31,7 @@ import psutil
 
 from neoshell_ws import Closed, WebSocket
 
-VERSION = '2.10.1'
+VERSION = '2.10.2'
 GITHUB_REPO = 'borges-tecnologias/NeoShell'
 GITHUB_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 GITHUB_RELEASES = f'https://github.com/{GITHUB_REPO}/releases/latest'
@@ -130,21 +130,24 @@ def list_apps():
 # ATUALIZAÇÕES
 # ============================================================
 
-def newer_version():
-    """Versão publicada em Releases, se for mais nova que esta, ou None. Lança exceção sem internet."""
+def published_version():
+    """(versão em Releases, 1 se ela é mais nova que esta, 0 se é igual ou -1 se é mais antiga).
+
+    Sem nenhuma versão publicada, devolve (None, -1). Lança exceção sem internet."""
     req = urllib.request.Request(GITHUB_API, headers={'User-Agent': 'NeoShell'})
     try:
         with urllib.request.urlopen(req, timeout=6) as response:
             tag = json.loads(response.read().decode('utf-8')).get('tag_name') or ''
     except urllib.error.HTTPError as e:
         if e.code == 404:               # o repositório ainda não publicou nenhuma versão
-            return None
+            return None, -1
         raise
 
     def parts(v):
         nums = [int(x) for x in re.findall(r'\d+', v)[:3]]
         return nums + [0] * (3 - len(nums))
-    return tag.lstrip('v') if parts(tag) > parts(VERSION) else None
+    there, here = parts(tag), parts(VERSION)
+    return tag.lstrip('v') or None, (there > here) - (there < here)
 
 
 # ============================================================

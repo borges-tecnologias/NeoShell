@@ -32,7 +32,7 @@ let panelAppsLoading = false;
 let panelAppsError = false;
 let panelDragState = null;
 
-const CURRENT_VERSION = '2.10.1';
+const CURRENT_VERSION = '2.10.2';
 const GITHUB_REPO = 'borges-tecnologias/NeoShell';
 const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}`;
 const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases/latest`;
@@ -500,11 +500,11 @@ async function checkUpdates(showDialog = false) {
         if (!res.ok && res.status !== 404) throw new Error('GitHub: ' + res.status);
         const data = res.ok ? await res.json() : {};        // 404: nenhuma versão publicada ainda
         const latestVersion = (data.tag_name || '').replace(/^v/, '');
-        const hasUpdate = compareVersions(latestVersion, CURRENT_VERSION) > 0;
-        if (hasUpdate) {
+        const order = compareVersions(latestVersion, CURRENT_VERSION);
+        if (order > 0) {
             document.getElementById('updateBtn').style.display = 'flex';
             document.getElementById('updateDesc').textContent =
-                `A versão ${latestVersion} está disponível. Você usa a ${CURRENT_VERSION}.`;
+                `Você tem a versão ${CURRENT_VERSION}. A versão ${latestVersion}, mais nova, está no GitHub.`;
             // Sozinho, o aviso abre uma vez por versão e nunca sobre a tela do PC; o botão no topo continua.
             const seen = localStorage.getItem('neoshell_update_seen') === latestVersion;
             if (showDialog || (!seen && !WEB_MODE && !scr.open)) {
@@ -513,7 +513,10 @@ async function checkUpdates(showDialog = false) {
             }
         } else {
             document.getElementById('updateBtn').style.display = 'none';
-            if (showDialog) showToast('Você já tem a versão mais recente', 'success');
+            if (showDialog) showToast(
+                !latestVersion ? `Você tem a versão ${CURRENT_VERSION}. O GitHub ainda não tem nenhuma versão publicada.`
+                    : order === 0 ? `A versão que você tem (${CURRENT_VERSION}) é a mais recente que está no GitHub (${latestVersion}).`
+                        : `A versão que você tem (${CURRENT_VERSION}) é mais nova que a do GitHub (${latestVersion}).`, 'success');
         }
     } catch (e) {
         console.log('Update check failed:', e);
@@ -2644,5 +2647,5 @@ function showToast(text, type) {
     t.className = type || '';
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
+    toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(2500, text.length * 70));
 }

@@ -191,14 +191,14 @@ class Atualizacao(unittest.TestCase):
         import urllib.error
         import neoshell_core as core
         with mock.patch.object(core, 'VERSION', '2.10.1'), mock.patch('urllib.request.urlopen') as urlopen:
-            for tag, expected in (('v2.10.2', '2.10.2'), ('v2.11', '2.11'), ('v3.0.0-beta', '3.0.0-beta'),
-                                  ('v2.10.1', None), ('v2.9.0', None), ('', None)):
+            for tag, expected in (('v2.10.2', ('2.10.2', 1)), ('v2.11', ('2.11', 1)), ('v3.0.0-beta', ('3.0.0-beta', 1)),
+                                  ('v2.10.1', ('2.10.1', 0)), ('v2.9.0', ('2.9.0', -1)), ('', (None, -1))):
                 urlopen.return_value = io.BytesIO(b'{"tag_name": "%s"}' % tag.encode())
-                self.assertEqual(core.newer_version(), expected)
+                self.assertEqual(core.published_version(), expected)
             urlopen.side_effect = urllib.error.HTTPError('', 404, '', {}, None)
-            self.assertIsNone(core.newer_version())     # nenhuma versão publicada
+            self.assertEqual(core.published_version(), (None, -1))     # nenhuma versão publicada
             urlopen.side_effect = urllib.error.HTTPError('', 403, '', {}, None)
-            self.assertRaises(OSError, core.newer_version)
+            self.assertRaises(OSError, core.published_version)
 
 
 if __name__ == '__main__':
