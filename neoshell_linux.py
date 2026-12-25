@@ -527,6 +527,16 @@ def request_firewall(port):
         return False
 
 
+def install_package(path):
+    """Pede a senha de administrador e instala o .deb com o apt, que também baixa dependências novas."""
+    r = subprocess.run(['pkexec', 'apt-get', '-y', '-o', 'DPkg::Lock::Timeout=60', 'install', str(path)],
+                       capture_output=True, text=True)
+    if r.returncode in (126, 127):          # a pessoa cancelou ou errou a senha
+        raise PermissionError('A instalação foi cancelada.')
+    if r.returncode:
+        raise OSError('O Ubuntu não conseguiu instalar o pacote. ' + (r.stderr.strip().splitlines() or [''])[-1])
+
+
 def _desktop_entry(name, command, icon=''):
     # No Exec, a barra e as aspas precisam de escape, e % tem significado próprio.
     quoted = ' '.join('"' + re.sub(r'([\\"`$])', r'\\\1', str(c)).replace('\\', '\\\\').replace('%', '%%') + '"'

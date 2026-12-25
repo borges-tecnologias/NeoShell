@@ -194,11 +194,39 @@ class Atualizacao(unittest.TestCase):
             for tag, expected in (('v2.10.2', ('2.10.2', 1)), ('v2.11', ('2.11', 1)), ('v3.0.0-beta', ('3.0.0-beta', 1)),
                                   ('v2.10.1', ('2.10.1', 0)), ('v2.9.0', ('2.9.0', -1)), ('', (None, -1))):
                 urlopen.return_value = io.BytesIO(b'{"tag_name": "%s"}' % tag.encode())
-                self.assertEqual(core.published_version(), expected)
+                self.assertEqual(core.published_version(), (*expected, None))
             urlopen.side_effect = urllib.error.HTTPError('', 404, '', {}, None)
-            self.assertEqual(core.published_version(), (None, -1))     # nenhuma versão publicada
+            self.assertEqual(core.published_version(), (None, -1, None))     # nenhuma versão publicada
             urlopen.side_effect = urllib.error.HTTPError('', 403, '', {}, None)
             self.assertRaises(OSError, core.published_version)
+
+    def test_instalador(self):
+        import neoshell_core as core
+        base = 'https://github.com/borges-tecnologias/NeoShell/releases/download/v9/neoshell-9'
+        good = {'name': 'n.deb', 'digest': 'sha256:ab', 'browser_download_url': base + '.deb', 'size': 3}
+        self.assertIsNone(core._installer([good]))          # fora do pacote instalado, não se atualiza sozinho
+        with mock.patch.object(core, 'SOURCE_DIR', Path('/usr/share/neoshell')), \
+                mock.patch.object(core.shutil, 'which', return_value='/usr/bin/pkexec'):
+            self.assertEqual(core._installer([{**good, 'name': 'n.exe'}, good])['sha256'], 'ab')
+            for bad in ({'digest': None}, {'browser_download_url': 'https://github.com/outro/x.deb'}, {'name': 'n.apk'}):
+                self.assertIsNone(core._installer([{**good, **bad}]))
+
+    def test_baixar(self):
+        import hashlib
+        import io
+        import tempfile
+        import neoshell_core as core
+        data = b'x' * 600000
+        asset = {'url': 'https://exemplo', 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        with tempfile.TemporaryDirectory() as folder, mock.patch('urllib.request.urlopen') as urlopen:
+            target, seen = Path(folder) / 'p.deb', []
+            urlopen.return_value = io.BytesIO(data)
+            core.download_update(asset, target, seen.append)
+            self.assertEqual((target.read_bytes(), seen[-1]), (data, 100))
+            for wrong in (data[:-1], data + b'x', b'y' + data[1:]):     # incompleto, maior e trocado
+                urlopen.return_value = io.BytesIO(wrong)
+                self.assertRaises(ValueError, core.download_update, asset, target, seen.append)
+                self.assertFalse(target.exists())
 
 
 if __name__ == '__main__':

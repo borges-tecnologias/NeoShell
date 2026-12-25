@@ -6,15 +6,18 @@ As partes próprias do Linux ficam em neoshell_linux.py. As rotas HTTP são o co
 import asyncio
 import collections
 import ctypes
+import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import string
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -31,7 +34,7 @@ import psutil
 
 from neoshell_ws import Closed, WebSocket
 
-VERSION = '2.10.2'
+VERSION = '2.11.0'
 GITHUB_REPO = 'borges-tecnologias/NeoShell'
 GITHUB_API = f'https://api.github.com/repos/{GITHUB_REPO}/releases/latest'
 GITHUB_RELEASES = f'https://github.com/{GITHUB_REPO}/releases/latest'
@@ -131,23 +134,102 @@ def list_apps():
 # ============================================================
 
 def published_version():
-    """(versão em Releases, 1 se ela é mais nova que esta, 0 se é igual ou -1 se é mais antiga).
+    """(versão em Releases, 1 se ela é mais nova que esta, 0 se é igual ou -1 se é mais antiga, instalador).
 
-    Sem nenhuma versão publicada, devolve (None, -1). Lança exceção sem internet."""
+    O instalador é None se este PC não puder se atualizar sozinho. Sem nenhuma versão publicada, devolve
+    (None, -1, None). Lança exceção sem internet."""
     req = urllib.request.Request(GITHUB_API, headers={'User-Agent': 'NeoShell'})
     try:
         with urllib.request.urlopen(req, timeout=6) as response:
-            tag = json.loads(response.read().decode('utf-8')).get('tag_name') or ''
+            data = json.loads(response.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
         if e.code == 404:               # o repositório ainda não publicou nenhuma versão
-            return None, -1
+            return None, -1, None
         raise
 
     def parts(v):
         nums = [int(x) for x in re.findall(r'\d+', v)[:3]]
         return nums + [0] * (3 - len(nums))
+    tag = data.get('tag_name') or ''
     there, here = parts(tag), parts(VERSION)
-    return tag.lstrip('v') or None, (there > here) - (there < here)
+    return tag.lstrip('v') or None, (there > here) - (there < here), _installer(data.get('assets') or [])
+
+
+def _installer(assets):
+    """O instalador deste sistema, com o SHA-256 que o GitHub calculou. Sem ele, só resta baixar pelo site."""
+    if IS_WINDOWS:
+        possible = FROZEN
+    else:
+        possible = SOURCE_DIR == Path('/usr/share/neoshell') and shutil.which('pkexec')
+    for a in assets if possible else ():
+        kind, _, digest = (a.get('digest') or '').partition(':')
+        if (a['name'].endswith('.exe' if IS_WINDOWS else '.deb') and kind == 'sha256'
+                and a['browser_download_url'].startswith(f'https://github.com/{GITHUB_REPO}/releases/download/')):
+            return {'url': a['browser_download_url'], 'size': a['size'], 'sha256': digest}
+    return None
+
+
+def download_update(asset, target, progress):
+    """Baixa o instalador. Se o conteúdo não for exatamente o publicado, apaga e lança exceção."""
+    digest, done = hashlib.sha256(), 0
+    req = urllib.request.Request(asset['url'], headers={'User-Agent': 'NeoShell'})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response, open(target, 'wb') as f:
+            while done <= asset['size'] and (chunk := response.read(1 << 18)):
+                f.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                progress(min(100, done * 100 // asset['size']))
+        if done != asset['size'] or digest.hexdigest() != asset['sha256']:
+            raise ValueError('O arquivo baixado não confere com o publicado.')
+    except BaseException:
+        Path(target).unlink(missing_ok=True)
+        raise
+
+
+def install_update(asset, progress):
+    """Baixa, instala e abre a versão nova, que espera este processo fechar. Se falhar, lança exceção e nada muda."""
+    if not IS_WINDOWS:
+        with tempfile.TemporaryDirectory(prefix='neoshell-') as folder:
+            package = Path(folder) / 'neoshell.deb'
+            download_update(asset, package, progress)
+            progress(None)
+            linux.install_package(package)
+        subprocess.Popen(['/usr/bin/neoshell', '--updated', str(os.getpid())], start_new_session=True)
+        return
+    exe = Path(sys.executable).resolve()
+    new, old = exe.with_name(exe.name + '.novo'), exe.with_name(exe.name + '.antigo')
+    download_update(asset, new, progress)
+    progress(None)
+    os.replace(exe, old)        # o Windows não deixa apagar um .exe aberto, mas deixa mudar o nome
+    try:
+        os.replace(new, exe)
+        # Sem esta variável, o PyInstaller usaria a pasta temporária deste processo, que vai sumir.
+        subprocess.Popen([str(exe), '--updated', str(os.getpid())], cwd=str(exe.parent),
+                         env={**os.environ, 'PYINSTALLER_RESET_ENVIRONMENT': '1'})
+    except OSError:
+        os.replace(old, exe)
+        raise
+
+
+def wait_previous_version():
+    """Aberto por install_update: espera a versão anterior fechar, para não ser confundido com uma segunda janela."""
+    if '--updated' in sys.argv[:-1]:
+        pid, limit = int(sys.argv[sys.argv.index('--updated') + 1]), time.time() + 20
+        while psutil.pid_exists(pid) and time.time() < limit:
+            time.sleep(.2)
+
+
+def remove_previous_version():
+    """Apaga o .exe anterior, que ainda pode levar alguns segundos para fechar."""
+    if not (IS_WINDOWS and FROZEN):
+        return
+    exe = Path(sys.executable).resolve()
+    for _ in range(20):
+        try:
+            return exe.with_name(exe.name + '.antigo').unlink(missing_ok=True)
+        except OSError:
+            time.sleep(1)
 
 
 # ============================================================

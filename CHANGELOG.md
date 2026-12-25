@@ -1,5 +1,11 @@
 # Histórico de mudanças
 
+## 2.11.0 (25/12/2026)
+
+- Botão **Atualizar** no Windows, no Ubuntu e no celular: baixa, confere e instala a versão nova sem passar pelo site. O PC reabre o NeoShell sozinho.
+- **Verificar atualizações** diz "a mesma versão que está no GitHub" quando as duas são iguais.
+- O instalador só é usado se for idêntico ao publicado (SHA-256 informado pelo GitHub). Se algo falhar, a versão atual continua e resta o link para o site.
+
 ## 2.10.2 (25/12/2026)
 
 - **Verificar atualizações** mostra a versão instalada e a do GitHub, no PC e no app. Avisa também quando a instalada é mais nova ou quando o GitHub ainda não tem nenhuma versão publicada.

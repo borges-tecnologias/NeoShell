@@ -90,7 +90,17 @@ O código está pronto e o `.exe` foi compilado, mas os contadores da GPU só fo
 
 A versão aparece em seis lugares: `VERSION` (`neoshell_core.py`), `CURRENT_VERSION` (`apk/www/app.js`), `apk/package.json`, `version_info.txt`, `README.md` e `apk/www/index.html`.
 
-A verificação de atualizações lê a última versão em Releases de `borges-tecnologias/NeoShell` (`published_version` no PC, `checkUpdates` no app) e compara com a instalada. A resposta ao botão mostra sempre as duas versões, com o mesmo texto no PC e no app. Ao lançar, publique uma Release com a tag `vX.Y.Z` e os três instaladores; sem isso, ninguém é avisado. O projeto é um fork: mantenha o crédito a rud1x no README e na tela Sobre.
+A verificação de atualizações lê a última versão em Releases de `borges-tecnologias/NeoShell` (`published_version` no PC, `checkUpdates` no app) e compara com a instalada. A resposta ao botão mostra sempre as duas versões, com o mesmo texto no PC e no app. Ao lançar, publique uma Release com a tag `vX.Y.Z` e os três instaladores; sem isso, ninguém é avisado. 
+
+O botão **Atualizar** usa `install_update` (`neoshell_core.py`) no PC e `AtualizacaoPlugin.java` no celular:
+
+- Só instala com o clique da pessoa e se o SHA-256 bater com o `digest` da Release. Não remova essa conferência nem a checagem do endereço.
+- A Release precisa ter um só `.exe`, um só `.deb` e um só `.apk`.
+- No Windows, o `.exe` aberto muda de nome para `.antigo`, e a versão nova o apaga. `PYINSTALLER_RESET_ENVIRONMENT` é obrigatória ao abrir a versão nova.
+- `--updated PID` faz a versão nova esperar a anterior fechar. Não mude esse argumento: quem o passa é a versão antiga.
+- O APK precisa ser assinado sempre com a mesma chave (`~/.android/debug.keystore` do PC que compila). Com outra, o Android recusa a atualização.
+
+O projeto é um fork: mantenha o crédito a rud1x no README e na tela Sobre.
 
 ## Rodar e testar
 

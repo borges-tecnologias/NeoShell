@@ -125,6 +125,14 @@ O núcleo e o servidor de tela são os mesmos. Fora do Windows, `neoshell_core.p
 - **Encerrar no GNOME:** o indicador laranja fecha a sessão, e o celular recebe o código 4001.
 - **Pacote:** o `.deb` leva o código em Python e usa o PyQt6 e as bibliotecas do Ubuntu. Fica em `/usr/share/neoshell`.
 
+## Atualização
+
+`published_version` lê a última Release no GitHub e escolhe o instalador do sistema, com o SHA-256 (`digest`) que o GitHub calculou. O botão **Atualizar** só aparece com esse instalador; sem ele, o botão é **Baixar** e abre o site.
+
+- **Windows:** o `.exe` novo é baixado ao lado do atual, que passa a se chamar `.antigo`. A versão nova abre, espera a anterior fechar (`--updated PID`) e apaga o `.antigo`. O nome do `.exe` não muda, para não quebrar atalhos.
+- **Ubuntu:** o `.deb` vai para uma pasta temporária e é instalado com `pkexec apt-get`, que pede a senha.
+- **Android:** `AtualizacaoPlugin.java` baixa o APK, confere e abre a instalação do sistema, que pede a confirmação.
+
 ## Threads
 
 - **Interface:** a thread principal do Qt. Um timer de 1 s lê o estado do núcleo e só redesenha o que mudou.

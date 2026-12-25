@@ -32,7 +32,7 @@ let panelAppsLoading = false;
 let panelAppsError = false;
 let panelDragState = null;
 
-const CURRENT_VERSION = '2.10.2';
+const CURRENT_VERSION = '2.11.0';
 const GITHUB_REPO = 'borges-tecnologias/NeoShell';
 const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}`;
 const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases/latest`;
@@ -491,6 +491,8 @@ async function initApp() {
 // ============================================================
 
 let lastUpdateCheck = 0;
+// step: '' (nada em andamento), 'download' ou 'ready' (baixado, falta instalar).
+const update = { step: '', asset: null };
 
 // showDialog: a pessoa pediu a verificação. Sem ele, é a automática, ao abrir o app e ao voltar para ele.
 async function checkUpdates(showDialog = false) {
@@ -501,7 +503,13 @@ async function checkUpdates(showDialog = false) {
         const data = res.ok ? await res.json() : {};        // 404: nenhuma versão publicada ainda
         const latestVersion = (data.tag_name || '').replace(/^v/, '');
         const order = compareVersions(latestVersion, CURRENT_VERSION);
-        if (order > 0) {
+        if (order > 0 && update.step) {         // já está baixando: não mexe no aviso
+            if (showDialog) showUpdateDialog();
+        } else if (order > 0) {
+            const apk = (data.assets || []).find(a => a.name.endsWith('.apk') && /^sha256:/.test(a.digest || ''));
+            update.asset = apk && soundPlugin('Atualizacao')
+                ? { url: apk.browser_download_url, size: apk.size, sha256: apk.digest.slice(7) } : null;
+            setUpdateButton(update.asset ? 'Atualizar' : 'Baixar');
             document.getElementById('updateBtn').style.display = 'flex';
             document.getElementById('updateDesc').textContent =
                 `Você tem a versão ${CURRENT_VERSION}. A versão ${latestVersion}, mais nova, está no GitHub.`;
@@ -515,7 +523,7 @@ async function checkUpdates(showDialog = false) {
             document.getElementById('updateBtn').style.display = 'none';
             if (showDialog) showToast(
                 !latestVersion ? `Você tem a versão ${CURRENT_VERSION}. O GitHub ainda não tem nenhuma versão publicada.`
-                    : order === 0 ? `A versão que você tem (${CURRENT_VERSION}) é a mais recente que está no GitHub (${latestVersion}).`
+                    : order === 0 ? `A versão que você tem (${CURRENT_VERSION}) é a mesma versão que está no GitHub (${latestVersion}).`
                         : `A versão que você tem (${CURRENT_VERSION}) é mais nova que a do GitHub (${latestVersion}).`, 'success');
         }
     } catch (e) {
@@ -541,6 +549,48 @@ function showUpdateDialog() {
 }
 function closeUpdateDialog() {
     document.getElementById('updateDialog').classList.remove('open');
+    if (update.step === 'download') soundPlugin('Atualizacao').cancel();
+}
+function setUpdateButton(text, busy = false) {
+    const b = document.getElementById('updateNow');
+    b.textContent = text;
+    b.disabled = busy;
+}
+async function updateNow() {
+    const plugin = soundPlugin('Atualizacao');
+    if (!update.asset || !plugin) return openReleasePage();
+    const desc = document.getElementById('updateDesc');
+    let progress;
+    try {
+        if (!(await plugin.permission()).allowed) {
+            desc.textContent = 'Permita que o NeoShell instale apps. Depois, volte aqui e toque em Atualizar de novo.';
+            return;
+        }
+        if (update.step !== 'ready') {
+            update.step = 'download';
+            setUpdateButton('0%', true);
+            desc.textContent = 'Baixando a atualização…';
+            progress = await plugin.addListener('progress', ({ percent }) => setUpdateButton(percent + '%', true));
+            await plugin.download(update.asset);
+            update.step = 'ready';
+        }
+        setUpdateButton('Instalar');
+        desc.textContent = 'Pronto. Confirme a instalação na tela do Android.';
+        // O Android não abre a instalação com o app em segundo plano; nesse caso, o botão Instalar espera a pessoa.
+        if (!document.hidden) await plugin.install();
+    } catch (e) {
+        update.step = '';
+        if (e.message === 'cancelled') {
+            desc.textContent = 'Atualização cancelada.';
+            return setUpdateButton('Atualizar');
+        }
+        console.log('Update failed:', e);
+        update.asset = null;                    // o botão passa a abrir o site
+        setUpdateButton('Baixar pelo site');
+        desc.textContent = 'Não foi possível atualizar por aqui. Sua versão continua funcionando.';
+    } finally {
+        progress?.remove();
+    }
 }
 function openReleasePage() {
     window.open(GITHUB_RELEASES, '_blank');

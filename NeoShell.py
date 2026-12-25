@@ -4,6 +4,7 @@ import re
 import sys
 import threading
 import time
+import urllib.error
 from io import BytesIO
 from pathlib import Path
 
@@ -314,6 +315,8 @@ class Window(QWidget):
 
         self.colors = THEMES['dark']
         self.themed = []            # (botão, ícone, chave da cor)
+        self.updating = False
+        self.installer = None       # instalador da versão nova, se este PC puder se atualizar sozinho
         self.key_visible = False
         self.shown_state = None     # evita redesenhar o QR e a bandeja sem necessidade
         self.told_about_tray = False
@@ -437,7 +440,7 @@ class Window(QWidget):
         self.live, self.live_text = self._live_bar(core.close_screen_sessions)
         self.live_audio, self.live_audio_text = self._live_bar(lambda: core.close_audio_session())
         self.update_bar, self.update_text = self._live_bar(
-            self.open_release, 'Baixar', 'arrow-square-out', '', 'text')
+            self.update_now, 'Atualizar', 'arrows-clockwise', '', 'text')
         box.addWidget(self.live)
         box.addWidget(self.live_audio)
         box.addWidget(self.update_bar)
@@ -924,6 +927,9 @@ class Window(QWidget):
         self.update_msg.setOpenExternalLinks(True)
         self.update_msg.hide()
         b.addWidget(self.update_msg)
+        self.update_btn = self.button('Atualizar', 'arrows-clockwise', self.update_now, 'primary', 'ink')
+        self.update_btn.hide()
+        b.addWidget(self.update_btn, alignment=Qt.AlignmentFlag.AlignLeft)
         box.addWidget(frame)
 
         frame, b = card(spacing=10)
@@ -955,6 +961,52 @@ class Window(QWidget):
     def open_release(self):
         QDesktopServices.openUrl(QUrl(core.GITHUB_RELEASES))
 
+    def _show_update_buttons(self, visible):
+        self.update_bar.setVisible(visible)
+        self.update_btn.setVisible(visible)
+        for b in (self.update_btn, self.update_bar.findChild(QPushButton)):
+            b.setEnabled(not self.updating)
+            b.setText('  Atualizar' if self.installer else '  Baixar')
+
+    def update_now(self):
+        if not self.installer:
+            return self.open_release()
+        if (core.screen_sessions() or core.audio_session()) and not self.confirm(
+                'Atualizar agora?', 'Um celular está usando a tela ou o som deste PC. A atualização encerra essa conexão.',
+                'Atualizar'):
+            return
+        installer, self.updating = self.installer, True
+        self._show_update_buttons(True)
+        self._say_update('Baixando a atualização…')
+
+        def progress(percent):
+            text = ('Instalando…' if core.IS_WINDOWS else 'Digite sua senha para instalar.') if percent is None \
+                else f'Baixando a atualização: {percent}%'
+            self.background_done.emit(lambda: self._say_update(text))
+
+        def work():
+            try:
+                core.install_update(installer, progress)
+            except Exception as e:
+                error = 'Sem permissão para gravar na pasta do NeoShell.' if core.IS_WINDOWS and isinstance(e, PermissionError) \
+                    else 'Não foi possível baixar. Confira a internet.' if isinstance(
+                        e, (urllib.error.URLError, TimeoutError, ConnectionError)) else str(e)
+                self.background_done.emit(lambda: self._update_failed(error))
+            else:
+                self.background_done.emit(self.quit)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _say_update(self, text):
+        self.update_text.setText(text)
+        self.update_msg.setText(text)
+        self.update_msg.show()
+
+    def _update_failed(self, error):
+        self.updating = False
+        self._show_update_buttons(True)
+        self._say_update(f'{error} Seu NeoShell {core.VERSION} continua funcionando. '
+                         f'<a style="color:{self.colors["accent"]}" href="{core.GITHUB_RELEASES}">Baixar pelo site</a>')
+
     def check_updates(self, silent=False):
         def work():
             try:
@@ -965,14 +1017,16 @@ class Window(QWidget):
         threading.Thread(target=work, daemon=True).start()
 
     def _update_result(self, result, silent):
-        version, order = result or (None, None)
-        self.update_bar.setVisible(order == 1)
+        if self.updating:
+            return
+        version, order, self.installer = result or (None, None, None)
+        self._show_update_buttons(order == 1)
         if order == 1:
             self.update_text.setText(f'NeoShell {version} disponível. Você usa a {core.VERSION}.')
             if silent and not self.isVisible():
-                self.tray.showMessage('Atualização do NeoShell', f'A versão {version} está disponível. Abra o NeoShell para baixar.')
+                self.tray.showMessage('Atualização do NeoShell', f'A versão {version} está disponível. Abra o NeoShell para atualizar.')
             self.update_msg.setText(f'Você tem a versão {core.VERSION}. A versão {version}, mais nova, está no GitHub. '
-                                    f'<a style="color:{self.colors["accent"]}" href="{core.GITHUB_RELEASES}">Baixar</a>')
+                                    f'<a style="color:{self.colors["accent"]}" href="{core.GITHUB_RELEASES}">Baixar pelo site</a>')
         elif silent:
             return
         elif not result:
@@ -980,7 +1034,7 @@ class Window(QWidget):
         elif not version:
             self.update_msg.setText(f'Você tem a versão {core.VERSION}. O GitHub ainda não tem nenhuma versão publicada.')
         elif order == 0:
-            self.update_msg.setText(f'A versão que você tem ({core.VERSION}) é a mais recente que está no GitHub ({version}).')
+            self.update_msg.setText(f'A versão que você tem ({core.VERSION}) é a mesma versão que está no GitHub ({version}).')
         else:
             self.update_msg.setText(f'A versão que você tem ({core.VERSION}) é mais nova que a do GitHub ({version}).')
         self.update_msg.show()
@@ -1116,6 +1170,7 @@ def main():
     translator = QTranslator(app)
     if translator.load('qtbase_pt_BR', QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(translator)
+    core.wait_previous_version()
     if another_instance_is_open():
         return 0
 
@@ -1134,6 +1189,7 @@ def main():
     if '--hidden' not in sys.argv:
         window.show()
         window.pages.setFocus()
+    threading.Thread(target=core.remove_previous_version, daemon=True).start()
     if '--screenshots' in sys.argv:         # usado nos testes: salva cada página nos dois temas e sai
         QTimer.singleShot(6000, lambda: take_screenshots(window))
     return app.exec()

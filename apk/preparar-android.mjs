@@ -21,6 +21,10 @@ if (!xml.includes('FOREGROUND_SERVICE_MEDIA_PLAYBACK')) {
     </application>`).replace('</manifest>', ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'WAKE_LOCK', 'ACCESS_WIFI_STATE']
         .map(p => `    <uses-permission android:name="android.permission.${p}" />\n`).join('') + '</manifest>');
 }
+// O botão Atualizar abre a instalação do APK novo.
+if (!xml.includes('REQUEST_INSTALL_PACKAGES')) {
+    xml = xml.replace('</manifest>', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>');
+}
 writeFileSync(manifest, xml);
 
 // O leitor de QR Code exige Android 8 (API 26); o padrão do Capacitor é 24.
